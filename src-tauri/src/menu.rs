@@ -37,8 +37,9 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let st = app.state::<App>();
     let c = load_cfg(&st.home);
     let b = Path::new(&c.bin);
-    let (ap, ng, my, rd, mp) = (running(&st, "apache"), running(&st, "nginx"), running(&st, "mysql"), running(&st, "redis"), running(&st, "mailpit"));
-    let (mp_ok, rd_ok) = (mailpit_exe(&c).is_some(), redis_exe(&c).is_some());
+    let (ap, ng, my, rd, mc, mp, pg) =
+        (running(&st, "apache"), running(&st, "nginx"), running(&st, "mysql"), running(&st, "redis"), running(&st, "memcached"), running(&st, "mailpit"), running(&st, "postgres"));
+    let (mp_ok, rd_ok, mc_ok, pg_ok) = (mailpit_exe(&c).is_some(), redis_exe(&c).is_some(), memcached_exe(&c).is_some(), postgres_exe(&c).is_some());
     let marca = |on: bool, n: &str| if on { format!("✔ {n}") } else { format!("    {n}") };
     let liga = |on: bool| if on { "Parar" } else { "Iniciar" };
 
@@ -76,6 +77,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let ferramentas = sub(app, "Ferramentas", vec![
         it(app, "term", "Terminal", true)?,
         it(app, "db", "Banco de dados (HeidiSQL)", true)?,
+        it(app, "adminer", "Banco pelo navegador (Adminer)", true)?,
         it(app, "dbbackup", "Backup de todos os bancos", my)?,
         it(app, "trust", "Confiar no HTTPS", true)?,
         it(app, "firewall-ui", "Bloqueio de rede (Firewall)…", true)?,
@@ -83,6 +85,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         it(app, "path:add", "Recarregar o PATH do Windows (tira o antigo e põe as versões ativas)", true)?,
         it(app, "path:del", "Tirar o Elefante do PATH do Windows", true)?,
         sep(app)?,
+        it(app, "limpeza-ui", "Limpar temporários (logs, sessões e cache dos projetos)…", true)?,
         it(app, "folder:logs", "Pasta de logs", true)?,
     ])?;
 
@@ -121,12 +124,25 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         it(app, "open:log-redis", "Log", true)?,
     ])?;
 
+    let memcached = sub(app, &marca(mc, "Memcached"), vec![
+        it(app, "svc:memcached", if mc_ok { liga(mc) } else { "Memcached não encontrado em bin" }, mc_ok)?,
+        sep(app)?,
+        it(app, "open:log-memcached", "Log", true)?,
+    ])?;
+
     let mariadb = sub(app, &marca(my, "MariaDB"), vec![
         it(app, "svc:mysql", liga(my), true)?,
         it(app, "db", "Banco de dados (HeidiSQL)", true)?,
         sep(app)?,
         it(app, "open:log-mysql", "Log", true)?,
         it(app, "folder:mysql-data", "Pasta de dados", true)?,
+    ])?;
+
+    let postgres = sub(app, &marca(pg, "PostgreSQL"), vec![
+        it(app, "svc:postgres", if pg_ok { liga(pg) } else { "PostgreSQL não encontrado em bin" }, pg_ok)?,
+        sep(app)?,
+        it(app, "open:log-postgres", "Log", true)?,
+        it(app, "folder:postgres-data", "Pasta de dados", true)?,
     ])?;
 
     let mailpit = sub(app, &marca(mp, "Mailpit"), vec![
@@ -136,11 +152,12 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         it(app, "open:log-mailpit", "Log", true)?,
     ])?;
 
-    // versões instaladas (Node/Python: só informação + pasta; PHP: escolhe o que roda no Apache)
-    let lista = |dir: &str| -> tauri::Result<Vec<Item>> {
+    // versões instaladas: o ✔ é a ativa, e o clique troca (Node e Python: terminal, processos e PATH)
+    let lista = |qual: &str, dir: &str, ativa: String| -> tauri::Result<Vec<Item>> {
         let mut v: Vec<Item> = Vec::new();
-        for n in versions(&b.join(dir)) {
-            v.push(it(app, "noop", &n, false)?);
+        for n in versoes_de(&c, qual) {
+            let rotulo = format!("{}{}", if n == ativa { "✔ " } else { "    " }, n);
+            v.push(it(app, &format!("{qual}:{n}"), &rotulo, true)?);
         }
         if v.is_empty() {
             v.push(it(app, "noop", "(nenhuma versão encontrada)", false)?);
@@ -149,10 +166,10 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         v.push(it(app, &format!("folder:{dir}"), "Abrir pasta", true)?);
         Ok(v)
     };
-    let node = sub(app, "Node.js", lista("nodejs")?)?;
-    let python = sub(app, "Python", lista("python")?)?;
+    let node = sub(app, "Node.js", lista("node", "nodejs", nome_da_pasta(node_dir(&c)))?)?;
+    let python = sub(app, "Python", lista("python", "python", nome_da_pasta(components::python_dir(&c)))?)?;
 
-    // Todo PHP roda nos dois servidores: TS pelo módulo do Apache, NTS pelo php-cgi (apache::conf_php).
+    // Todo PHP roda nos dois servidores: TS pelo módulo do Apache (da mesma família), o resto pelo php-cgi (apache::conf_php).
     let mut phps: Vec<Item> = Vec::new();
     for v in versions(&b.join("php")) {
         let rotulo = format!("{}{}", if v == c.php { "✔ " } else { "    " }, v);
@@ -167,7 +184,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let tudo = if tudo_no_ar(&st, &c) { "Parar tudo" } else { "Iniciar tudo" };
     let itens: Vec<Item> = vec![
         elefante, www, novo, ferramentas, processos,
-        sep(app)?, apache, nginx, mariadb, redis,
+        sep(app)?, apache, nginx, mariadb, postgres, redis, memcached,
         sep(app)?, mailpit,
         sep(app)?, node, php, python,
         sep(app)?, it(app, "all", tudo, true)?,
@@ -184,6 +201,7 @@ fn tudo_no_ar(st: &App, c: &Cfg) -> bool {
 }
 
 pub fn erro(app: &AppHandle, msg: &str) {
+    extras::registrar(&app.state::<App>().home, msg);
     show(app);
     let _ = app.emit("erro", msg);
 }
@@ -222,6 +240,11 @@ fn agir(app: &AppHandle, id: &str) -> Result<(), String> {
             show(app);
             let _ = app.emit("abrir-firewall", ());
         }
+        // a confirmação com a contagem é da janela: a bandeja só a abre
+        "limpeza-ui" => {
+            show(app);
+            let _ = app.emit("abrir-limpeza", ());
+        }
         "path:add" => {
             let msg = envpath::recarregar(&st.home, &c)?;
             show(app);
@@ -256,10 +279,12 @@ fn agir(app: &AppHandle, id: &str) -> Result<(), String> {
         }
         "term" => open_terminal(&c, &c.www)?,
         "db" => open_heidi(&c)?,
+        "adminer" => browse(&extras::adminer_url(&st)?)?,
         "trust" => trust(&st.home)?,
         "url:mailpit" => browse(&format!("http://127.0.0.1:{}/", c.mailpit_web_port))?,
         "all" => {
             if tudo_no_ar(&st, &c) {
+                procs::stop_all(&st); // os processos antes: costumam usar o banco e o cache
                 for s in SERVICES {
                     do_stop(&st, s); // para também o que foi ligado à mão sem estar marcado
                 }
@@ -267,6 +292,7 @@ fn agir(app: &AppHandle, id: &str) -> Result<(), String> {
                 for s in marcados(&c) {
                     do_start(&st, s)?;
                 }
+                procs::start_autorun(&st)?;
             }
         }
         "open:config" => notepad(&st.home.join("config.json"))?,
@@ -274,7 +300,9 @@ fn agir(app: &AppHandle, id: &str) -> Result<(), String> {
         "open:nginx-conf" => notepad(&st.home.join("nginx/nginx.conf"))?,
         "open:log-apache-error" | "open:log-apache-access" | "open:log-nginx-error" | "open:log-nginx-access" => notepad(&logs.join(format!("{}.log", &id[9..])))?,
         "open:log-mysql" => notepad(&logs.join("mysql.out"))?,
+        "open:log-postgres" => notepad(&logs.join("postgres.out"))?,
         "open:log-redis" => notepad(&logs.join("redis.out"))?,
+        "open:log-memcached" => notepad(&logs.join("memcached.out"))?,
         "open:log-mailpit" => notepad(&logs.join("mailpit.out"))?,
         "open:php-ini" => notepad(&b.join("php").join(&c.php).join("php.ini"))?,
         "folder:home" => explorer(&fwd(&st.home))?,
@@ -284,6 +312,7 @@ fn agir(app: &AppHandle, id: &str) -> Result<(), String> {
         "folder:apache" => explorer(&fwd(&b.join("apache").join(&c.apache)))?,
         "folder:nginx" => explorer(&fwd(&b.join("nginx").join(&c.nginx)))?,
         "folder:mysql-data" => explorer(&fwd(&st.home.join("mysql-data")))?,
+        "folder:postgres-data" => explorer(&fwd(&st.home.join("postgres-data")))?,
         "folder:php" | "folder:nodejs" | "folder:python" => explorer(&fwd(&b.join(&id[7..])))?,
         x if x.starts_with("svc:") => {
             let s = &x[4..];
@@ -305,6 +334,12 @@ fn agir(app: &AppHandle, id: &str) -> Result<(), String> {
             let _ = app.emit("novo-projeto", &x[4..]);
         }
         x if x.starts_with("php:") => phpini::trocar_php(&st, &c, &x[4..])?,
+        x if x.starts_with("node:") => {
+            trocar_ferramenta(&st, "node", &x[5..])?;
+        }
+        x if x.starts_with("python:") => {
+            trocar_ferramenta(&st, "python", &x[7..])?;
+        }
         _ => {}
     }
     Ok(())
@@ -324,8 +359,10 @@ pub fn watch(app: AppHandle) {
 
             // Serviço ou processo que parou sem ninguém pedir: abre a janela com o aviso e o fim do log.
             // só este laço olha os php-cgi (sem o servidor deles, nem existem); o resto é olhado no fim do ciclo
-            running(&st, "php-cgi");
-            running(&st, "php-cgi-apache");
+            let cgis: Vec<String> = st.procs.lock().unwrap().keys().filter(|k| k.starts_with("php-cgi")).cloned().collect();
+            for k in cgis {
+                running(&st, &k);
+            }
             let caidos = std::mem::take(&mut *st.caidos.lock().unwrap());
             for svc in caidos {
                 erro(&app, &aviso_de_queda(&st, &svc));
@@ -363,15 +400,16 @@ pub fn watch(app: AppHandle) {
 
             // running() de cada serviço aqui também é o que percebe quem caiu (vira aviso no próximo ciclo)
             let sig = format!(
-                "{:?}{}{}|{}|{}|{}|{}|{}|{}|{:?}{}|{}",
+                "{:?}{}{}{}|{}|{}|{}|{}|{}|{}|{:?}{}|{}",
                 SERVICES.map(|s| running(&st, s)),
-                mailpit_exe(&c).is_some(),
+                format!("{}{}", mailpit_exe(&c).is_some(), postgres_exe(&c).is_some()),
                 redis_exe(&c).is_some(),
+                memcached_exe(&c).is_some(),
                 list_sites(&c).iter().map(|s| s.name.clone()).collect::<Vec<_>>().join(","),
                 versions(&b.join("php")).join(","),
                 c.php,
-                versions(&b.join("nodejs")).join(","),
-                versions(&b.join("python")).join(","),
+                format!("{:?}{:?}", versions(&b.join("nodejs")), node_dir(&c)),
+                format!("{:?}{:?}", versions(&b.join("python")), components::python_dir(&c)),
                 c.www,
                 c.iniciar,
                 xdebug::ligado(&c),

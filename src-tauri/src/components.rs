@@ -1,4 +1,4 @@
-// Componentes (Apache, PHP, MariaDB, Composer, HeidiSQL, Mailpit, Redis): baixados das fontes oficiais para <bin>.
+// Componentes (Apache, PHP, MariaDB, PostgreSQL, Composer, HeidiSQL, Mailpit, Redis, Memcached, Node, Git, Python, PIE, ngrok, Cmder): baixados das fontes oficiais para <bin>.
 use super::*;
 use crate::project::run;
 
@@ -12,14 +12,14 @@ struct Pkg {
     mb: u32,
     dir: PathBuf,
     check: &'static str, // arquivo que prova que está instalado
-    top: &'static str,   // pasta dentro do zip que contém tudo ("" = o zip já é "plano")
+    top: String,         // pasta dentro do zip que contém tudo ("" = o zip já é "plano")
 }
 
 // ponytail: versões fixas aqui; para atualizar, troque url/label (a pasta usa os nomes do config.json)
 fn pkgs(c: &Cfg) -> Vec<Pkg> {
     let b = Path::new(&c.bin);
-    let pkg = |id, label: &str, mb, check, top, dir, url: &str| Pkg { id, label: label.to_string(), url: url.to_string(), sha256: None, mb, check, top, dir };
-    vec![
+    let pkg = |id, label: &str, mb, check, top: &str, dir, url: &str| Pkg { id, label: label.to_string(), url: url.to_string(), sha256: None, mb, check, top: top.to_string(), dir };
+    let mut v = vec![
         pkg("apache", "Apache 2.4.66", 11, "bin/httpd.exe", "Apache24", b.join("apache").join(&c.apache),
             "https://www.apachelounge.com/download/VS17/binaries/httpd-2.4.66-251206-Win64-VS17.zip"),
         pkg("php", "PHP 8.4.28", 34, "php8apache2_4.dll", "", b.join("php").join(&c.php),
@@ -28,6 +28,12 @@ fn pkgs(c: &Cfg) -> Vec<Pkg> {
             "https://nginx.org/download/nginx-1.28.0.zip"),
         pkg("mysql", "MariaDB 10.6.28", 84, "bin/mysqld.exe", "mariadb-10.6.28-winx64", b.join("mysql").join(&c.mysql),
             "https://archive.mariadb.org/mariadb-10.6.28/winx64-packages/mariadb-10.6.28-winx64.zip"),
+        // binários oficiais (EDB, o link da página de download do postgresql.org), com o sha256 publicado ao lado
+        Pkg {
+            sha256: Some("bc397f1e58f018e364262074c2e9d960f6169e7436892dbe6e73313d1bb201ff".into()),
+            ..pkg("postgres", "PostgreSQL 19.0", 69, "bin/postgres.exe", "pgsql", b.join("postgresql").join("postgresql-19.0"),
+                "https://get.enterprisedb.com/postgresql/postgresql-19.0-1-windows-x64-binaries.zip")
+        },
         pkg("composer", "Composer", 4, "composer.phar", "", b.join("composer"),
             "https://getcomposer.org/download/latest-stable/composer.phar"),
         pkg("heidisql", "HeidiSQL 12.21", 28, "heidisql.exe", "", b.join("heidisql"),
@@ -41,7 +47,61 @@ fn pkgs(c: &Cfg) -> Vec<Pkg> {
             ..pkg("redis", "Redis 8.10.3", 14, "redis-server.exe", "", b.join("redis"),
                 "https://github.com/redis-windows/redis-windows/releases/download/8.10.3/Redis-8.10.3-Windows-x64-msys2.zip")
         },
-    ]
+        // sha256 do SHASUMS256.txt da mesma pasta do nodejs.org
+        Pkg {
+            sha256: Some("e2edda75bfb089654705cf65a13b58933bfd5f57148e8ebda916f58a2474f1f7".into()),
+            ..pkg("node", "Node.js 26.13.1 LTS", 41, "node.exe", "node-v26.13.1-win-x64", b.join("nodejs").join("node-v26.13.1-win-x64"),
+                "https://nodejs.org/dist/v26.13.1/node-v26.13.1-win-x64.zip")
+        },
+        // PortableGit: um 7-Zip autoextraível que o tar do Windows não abre ("Lzma library error"); o install_pkg roda o
+        // próprio exe, só depois de conferir o sha256 publicado na release.
+        Pkg {
+            sha256: Some("9dd04a608ceb5f6ab32a73709e0ecb159d211da71b697c45ff81f6dd0c6b49c7".into()),
+            ..pkg("git", "Git 2.56.1 (portátil, com o Git Bash)", 60, "cmd/git.exe", "", b.join("git"),
+                "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.1/PortableGit-2.56.1-64-bit.7z.exe")
+        },
+        // O .nupkg é um zip; a instalação fica em tools\ (docs.python.org, "The nuget.org packages").
+        pkg("python", "Python 3.14.10", 16, "python.exe", "tools", b.join("python").join("python-3.14.10"),
+            "https://api.nuget.org/v3-flatcontainer/python/3.14.10/python.3.14.10.nupkg"),
+        Pkg {
+            sha256: Some("e99400532e25cd3b65cb7b6688df93c9296a689f01bb0a4471869a3cbbac83ba".into()),
+            ..pkg("pie", "PIE 1.6.1 (extensões do PHP; roda com PHP 8.1+)", 9, "pie.phar", "", b.join("pie"),
+                "https://github.com/php/pie/releases/download/1.6.1/pie.phar")
+        },
+        // o link "stable" do ngrok sempre traz a versão mais nova, sem sha publicado; a conta entra com
+        // `ngrok config add-authtoken <token>` no terminal
+        pkg("ngrok", "ngrok (versão estável)", 12, "ngrok.exe", "", b.join("ngrok"),
+            "https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-windows-amd64.zip"),
+        Pkg {
+            sha256: Some("cfb3accdf0f90d4e56a51f6b82eeaf96b6c9f8f7cd9f58e5c996ff1f515d19c6".into()),
+            ..pkg("cmder", "Cmder 1.3.26 (mini)", 13, "Cmder.exe", "", b.join("cmder"),
+                "https://github.com/cmderdev/cmder/releases/download/v1.3.26/cmder_mini.zip")
+        },
+        // cliente web de banco num arquivo só, servido em localhost/adminer (apache::conf_adminer, nginx)
+        Pkg {
+            sha256: Some("a9aed04e4e68c4e46283804a69ee70cad4fbf23203b46470b760868b2fd9bd76".into()),
+            ..pkg("adminer", "Adminer 6.3.1 (banco pelo navegador, em localhost/adminer; roda com PHP 7.4+)", 1, "index.php", "", b.join("adminer"),
+                "https://github.com/vrana/adminer/releases/download/v6.3.1/adminer-6.3.1.php")
+        },
+        // O Memcached não publica build para Windows: este é o do projeto jefyt/memcached-windows (o código oficial
+        // compilado com MinGW). Como o Redis, o download só vale se bater com o sha256 publicado na release.
+        Pkg {
+            sha256: Some("48ec62cef718f0d73698414b783c0e4a69821013553ca00afe0eed324eb5994b".into()),
+            ..pkg("memcached", "Memcached 1.6.8", 4, "memcached.exe", "memcached-1.6.8-win64-mingw/bin", b.join("memcached"),
+                "https://github.com/jefyt/memcached-windows/releases/download/1.6.8_mingw_libressl/memcached-1.6.8-win64-mingw.zip")
+        },
+    ];
+    // Extensão do PHP ativo (build oficial do PECL, PHP 7.2 ao 8.5, sem sha publicado). Muda junto com o PHP.
+    if let Some(alvo) = xdebug::alvo(&c.php).filter(|_| dbtools::versao_numeros(&c.php).is_some_and(|v| v >= (7, 2))) {
+        v.push(pkg("memcached-ext", &format!("Extensão memcached do PHP ativo ({alvo})"), 1, "ext/php_memcached.dll", "",
+            b.join("php").join(&c.php),
+            &format!("https://downloads.php.net/~windows/pecl/releases/memcached/3.4.0/php_memcached-3.4.0-{alvo}-x64.zip")));
+    }
+    v
+}
+
+pub fn python_dir(c: &Cfg) -> Option<PathBuf> {
+    ferramenta_dir(c, "python", &c.python, "python.exe")
 }
 
 #[derive(Serialize)]
@@ -61,14 +121,28 @@ pub fn components(st: State<App>) -> Vec<Comp> {
         .collect()
 }
 
-// Mailpit e Redis também valem em bin\<nome>\<versão>\ (uma pasta por versão, ou o zip que traz uma pasta dentro).
+// Mailpit, Redis e Memcached também valem em bin\<nome>\<versão>\ (uma pasta por versão, ou o zip que traz uma pasta dentro);
+// Node e Python, qualquer versão na pasta deles; o Cmder, onde o terminal já o procura.
 fn pkg_installed(c: &Cfg, p: &Pkg) -> bool {
     match p.id {
         "mailpit" => mailpit_exe(c).is_some(),
+        "postgres" => postgres_exe(c).is_some(),
         "redis" => redis_exe(c).is_some(),
+        "memcached" => memcached_exe(c).is_some(),
+        "node" => node_dir(c).is_some_and(|d| d.join("node.exe").is_file()),
+        "python" => python_dir(c).is_some(),
+        "cmder" => exe_opcional(c, "cmder", "Cmder.exe").is_some(),
         _ => p.dir.join(p.check).exists(),
     }
 }
+
+// O MariaDB do Elefante usa root sem senha, e o Adminer 6 não entra sem senha. O plugin oficial Adminer\Password
+// (lido do adminer-plugins.php ao lado) confere a senha "elefante" e conecta no banco sem senha. O hash é o
+// password_hash('elefante', PASSWORD_DEFAULT), feito uma vez: calcular a cada requisição custaria uns 100 ms.
+const ADMINER_PLUGINS: &str = r"<?php
+// Gerado pelo Elefante: entre com o usuário root e a senha elefante. O /adminer só abre desta máquina.
+return array(new Adminer\Password('$2y$12$baVx8AHeRlwd2.XI6VtoaOHflCMY0rKlbpCLkul9qpy5X6./B.kdq'));
+";
 
 pub const CURL: &str = "C:\\Windows\\System32\\curl.exe"; // curl.exe e tar.exe vêm com o Windows 10+
 const TAR: &str = "C:\\Windows\\System32\\tar.exe";
@@ -111,7 +185,9 @@ fn install_pkg(st: &App, c: &Cfg, p: &Pkg) -> Result<(), String> {
     if pkg_installed(c, p) {
         return Ok(());
     }
-    if p.dir.exists() && p.id != "composer" && fs::read_dir(&p.dir).map(|mut d| d.next().is_some()).unwrap_or(false) {
+    let phar = p.url.ends_with(".phar") || p.id == "adminer"; // Composer, PIE e Adminer: um arquivo só, sem extrair
+    let ext = p.id == "memcached-ext"; // vai para dentro da pasta do PHP, que já existe
+    if p.dir.exists() && !phar && !ext && fs::read_dir(&p.dir).map(|mut d| d.next().is_some()).unwrap_or(false) {
         return Err(format!("A pasta {} já existe e está incompleta. Apague ou renomeie e tente de novo.", fwd(&p.dir)));
     }
     let dl = st.home.join("tmp");
@@ -126,18 +202,33 @@ fn install_pkg(st: &App, c: &Cfg, p: &Pkg) -> Result<(), String> {
         }
     }
 
-    if p.id == "composer" {
+    if p.id == "adminer" {
         fs::create_dir_all(&p.dir).map_err(|e| e.to_string())?;
-        fs::copy(&file, p.dir.join("composer.phar")).map_err(|e| e.to_string())?;
-        // atalho p/ usar `composer` no terminal do Elefante
-        fs::write(p.dir.join("composer.bat"), "@php \"%~dp0composer.phar\" %*\r\n").map_err(|e| e.to_string())?;
+        fs::write(p.dir.join("adminer-plugins.php"), ADMINER_PLUGINS).map_err(|e| e.to_string())?;
+        fs::copy(&file, p.dir.join("index.php")).map_err(|e| e.to_string())?;
+    } else if ext {
+        let x = Path::new(&c.bin).join(".tmp-memcached-ext");
+        let _ = fs::remove_dir_all(&x);
+        fs::create_dir_all(&x).map_err(|e| e.to_string())?;
+        run(c, TAR, &["-xf", &file.to_string_lossy(), "-C", &x.to_string_lossy()], &dl)?;
+        instalar_extensao(&x, &p.dir, "memcached")?;
+        let _ = fs::remove_dir_all(&x);
+    } else if phar {
+        fs::create_dir_all(&p.dir).map_err(|e| e.to_string())?;
+        fs::copy(&file, p.dir.join(format!("{}.phar", p.id))).map_err(|e| e.to_string())?;
+        // atalho p/ usar `composer` e `pie` no terminal do Elefante
+        fs::write(p.dir.join(format!("{}.bat", p.id)), format!("@php \"%~dp0{}.phar\" %*\r\n", p.id)).map_err(|e| e.to_string())?;
     } else {
         // extrai ao lado do destino (mesmo disco) p/ o rename final nunca falhar
         let x = Path::new(&c.bin).join(format!(".tmp-{}", p.id));
         let _ = fs::remove_dir_all(&x);
         fs::create_dir_all(&x).map_err(|e| e.to_string())?;
-        run(c, TAR, &["-xf", &file.to_string_lossy(), "-C", &x.to_string_lossy()], &dl)?;
-        let src = if p.top.is_empty() { x.clone() } else { x.join(p.top) };
+        if p.id == "git" {
+            run(c, &file.to_string_lossy(), &[&format!("-o{}", win_path(&x)), "-y"], &dl)?; // sha256 já conferido acima
+        } else {
+            run(c, TAR, &["-xf", &file.to_string_lossy(), "-C", &x.to_string_lossy()], &dl)?;
+        }
+        let src = if p.top.is_empty() { x.clone() } else { x.join(&p.top) };
         if !src.is_dir() {
             return Err(format!("O zip de {} veio diferente do esperado (faltou a pasta '{}').", p.label, p.top));
         }
@@ -161,11 +252,35 @@ fn install_pkg(st: &App, c: &Cfg, p: &Pkg) -> Result<(), String> {
     }
 }
 
+// php_<nome>.dll vai para ext\ e as outras DLLs (as bibliotecas que ela usa) ao lado do php.exe, onde o php e o
+// php-cgi as acham sozinhos; o Apache as acha pelo PATH (path_do_apache). Por fim, liga no php.ini.
+fn instalar_extensao(zip: &Path, php: &Path, nome: &str) -> Result<(), String> {
+    let dll = format!("php_{nome}.dll");
+    if !zip.join(&dll).is_file() {
+        return Err(format!("O zip da extensão {nome} veio diferente do esperado (faltou o {dll}). Baixe de novo mais tarde."));
+    }
+    for e in fs::read_dir(zip).map_err(|e| e.to_string())?.flatten() {
+        let n = e.file_name().to_string_lossy().to_string();
+        if !n.to_ascii_lowercase().ends_with(".dll") {
+            continue;
+        }
+        let destino = if n == dll { php.join("ext").join(&n) } else { php.join(&n) };
+        fs::copy(e.path(), &destino).map_err(|err| format!("copiar {n}: {err}"))?;
+    }
+    let ini = php.join("php.ini");
+    let txt = fs::read_to_string(&ini).unwrap_or_default();
+    fs::write(&ini, phpini::ligar_extensao(&txt, nome, true)).map_err(|e| e.to_string())
+}
+
 #[tauri::command(async)]
 pub fn install_component(st: State<App>, id: String) -> Result<String, String> {
     let c = load_cfg(&st.home);
     let p = pkgs(&c).into_iter().find(|p| p.id == id).ok_or("Componente desconhecido.")?;
     install_pkg(&st, &c, &p)?;
+    if p.id == "memcached-ext" {
+        do_reload(&st)?; // o servidor web ligado só carrega a extensão nova ao reiniciar (como o Xdebug)
+        return Ok(format!("{} instalada e ligada no php.ini.", p.label));
+    }
     Ok(format!("{} instalado em {}", p.label, fwd(&p.dir)))
 }
 
@@ -268,10 +383,268 @@ fn instalar_php(st: &App, c: &Cfg, alvo: PhpDisponivel) -> Result<Pkg, String> {
         mb: 0,
         dir: Path::new(&c.bin).join("php").join(&alvo.pasta),
         check: "php-cgi.exe", // a NTS não tem o módulo do Apache
-        top: "",
+        top: String::new(),
     };
     install_pkg(st, c, &p)?;
     Ok(p)
+}
+
+// ---- outras versões do Node (nodejs.org/dist/index.json) e do Python (pacote oficial no NuGet) ----
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct VersaoDisponivel {
+    pasta: String,
+    rotulo: String,
+    instalada: bool,
+}
+
+const LISTA_ESTRANHA: &str = "A lista de versões veio diferente do esperado. Tente de novo mais tarde.";
+
+fn baixar_texto(url: &str, nome: &str) -> Result<String, String> {
+    let o = Command::new(CURL).args(["-fsSL", "-m", "30", "-A", "Mozilla/5.0", url]).creation_flags(NO_WINDOW).output().map_err(|e| e.to_string())?;
+    if !o.status.success() {
+        return Err(format!("A lista de versões do {nome} ficou sem carregar. Confira a internet e abra a lista de novo.\n{}", String::from_utf8_lossy(&o.stderr).trim()));
+    }
+    Ok(String::from_utf8_lossy(&o.stdout).into_owned())
+}
+
+// O index.json vem da mais nova para a mais antiga: entra a mais nova de todas (Current) e a mais nova de cada linha
+// LTS, só as que têm o zip do Windows x64. A versão vira nome de pasta: só "v", números e pontos.
+fn ler_node(json: &str, instaladas: &[String]) -> Result<Vec<VersaoDisponivel>, String> {
+    let v: Vec<serde_json::Value> = serde_json::from_str(json).map_err(|_| LISTA_ESTRANHA.to_string())?;
+    let mut vistas = HashSet::new();
+    let mut lista = Vec::new();
+    for r in &v {
+        let Some(ver) = r["version"].as_str().filter(|s| s.len() > 1 && s.starts_with('v') && s[1..].chars().all(|ch| ch.is_ascii_digit() || ch == '.')) else { continue };
+        if !r["files"].as_array().is_some_and(|f| f.iter().any(|x| x == "win-x64-zip")) {
+            continue;
+        }
+        let lts = r["lts"].as_str();
+        let linha_nova = vistas.insert(ver[1..].split('.').next().unwrap_or("").to_string());
+        if !linha_nova || (lts.is_none() && !lista.is_empty()) {
+            continue;
+        }
+        let pasta = format!("node-{ver}-win-x64");
+        let tipo = lts.map_or_else(|| "Current".to_string(), |n| format!("LTS {n}"));
+        lista.push(VersaoDisponivel { instalada: instaladas.contains(&pasta), rotulo: format!("{ver} · {tipo}"), pasta });
+    }
+    lista.truncate(6);
+    Ok(lista)
+}
+
+// A mais nova de cada 3.x a partir do 3.9, sem as de teste (a, b, rc). Pasta python-<versão>, como o componente.
+fn ler_python(json: &str, instaladas: &[String]) -> Result<Vec<VersaoDisponivel>, String> {
+    let v: serde_json::Value = serde_json::from_str(json).map_err(|_| LISTA_ESTRANHA.to_string())?;
+    let mut melhores: BTreeMap<u32, u32> = BTreeMap::new(); // 3.<menor> -> maior patch
+    for s in v["versions"].as_array().into_iter().flatten().filter_map(|x| x.as_str()) {
+        let n: Vec<u32> = s.split('.').map(str::parse).collect::<Result<_, _>>().unwrap_or_default();
+        if let [3, menor, patch] = n[..] {
+            if menor >= 9 {
+                let p = melhores.entry(menor).or_insert(patch);
+                *p = (*p).max(patch);
+            }
+        }
+    }
+    Ok(melhores
+        .into_iter()
+        .rev()
+        .map(|(menor, patch)| {
+            let pasta = format!("python-3.{menor}.{patch}");
+            VersaoDisponivel { instalada: instaladas.contains(&pasta), rotulo: format!("Python 3.{menor}.{patch}"), pasta }
+        })
+        .collect())
+}
+
+fn disponiveis(c: &Cfg, qual: &str) -> Result<Vec<VersaoDisponivel>, String> {
+    let b = Path::new(&c.bin);
+    match qual {
+        "node" => ler_node(&baixar_texto("https://nodejs.org/dist/index.json", "Node.js")?, &menu::versions(&b.join("nodejs"))),
+        "python" => ler_python(&baixar_texto("https://api.nuget.org/v3-flatcontainer/python/index.json", "Python")?, &menu::versions(&b.join("python"))),
+        _ => Err("Ferramenta desconhecida.".into()),
+    }
+}
+
+#[tauri::command(async)]
+pub fn versoes_disponiveis(st: State<App>, qual: String) -> Result<Vec<VersaoDisponivel>, String> {
+    disponiveis(&load_cfg(&st.home), &qual)
+}
+
+// O que baixar para a pasta de uma versão. O Node confere o sha256 do SHASUMS256.txt da versão e o MariaDB o da API
+// de downloads; o pacote do Python não publica um (como o componente Python).
+fn pacote(c: &Cfg, qual: &str, pasta: &str) -> Result<Pkg, String> {
+    let b = Path::new(&c.bin);
+    match qual {
+        "node" => {
+            let ver = pasta.trim_start_matches("node-").trim_end_matches("-win-x64");
+            let zip = format!("{pasta}.zip");
+            let somas = baixar_texto(&format!("https://nodejs.org/dist/{ver}/SHASUMS256.txt"), "Node.js")?;
+            let sha = somas
+                .lines()
+                .find_map(|l| match l.split_whitespace().collect::<Vec<_>>()[..] {
+                    [h, f] if f == zip && h.len() == 64 => Some(h.to_string()),
+                    _ => None,
+                })
+                .ok_or("A lista de conferência do Node.js veio sem essa versão. Tente de novo mais tarde.")?;
+            Ok(Pkg { id: "node-versao", label: format!("Node.js {ver}"), url: format!("https://nodejs.org/dist/{ver}/{zip}"), sha256: Some(sha), mb: 0, dir: b.join("nodejs").join(pasta), check: "node.exe", top: pasta.to_string() })
+        }
+        "python" => {
+            let ver = pasta.trim_start_matches("python-");
+            Ok(Pkg {
+                id: "python-versao",
+                label: format!("Python {ver}"),
+                url: format!("https://api.nuget.org/v3-flatcontainer/python/{ver}/python.{ver}.nupkg"),
+                sha256: None,
+                mb: 0,
+                dir: b.join("python").join(pasta),
+                check: "python.exe",
+                top: "tools".into(),
+            })
+        }
+        "mysql" => {
+            let (x, y, z) = tres_numeros(pasta).ok_or(LISTA_ESTRANHA)?;
+            let ver = format!("{x}.{y}.{z}");
+            let sha = ler_mariadb(&baixar_texto(&format!("https://downloads.mariadb.org/rest-api/mariadb/{x}.{y}/"), "MariaDB")?)?
+                .into_iter()
+                .find(|(n, _)| *n == (x, y, z))
+                .map(|(_, s)| s)
+                .ok_or("A lista do MariaDB veio sem essa versão. Tente de novo mais tarde.")?;
+            Ok(Pkg {
+                id: "mysql-versao",
+                label: format!("MariaDB {ver}"),
+                url: format!("https://archive.mariadb.org/mariadb-{ver}/winx64-packages/mariadb-{ver}-winx64.zip"),
+                sha256: Some(sha),
+                mb: 0,
+                dir: b.join("mysql").join(pasta),
+                check: "bin/mysqld.exe",
+                top: pasta.to_string(),
+            })
+        }
+        _ => Err("Componente desconhecido.".into()),
+    }
+}
+
+// O endereço sai de novo da lista oficial: da tela só vem a pasta escolhida.
+#[tauri::command(async)]
+pub fn versao_instalar(st: State<App>, qual: String, pasta: String) -> Result<String, String> {
+    let c = load_cfg(&st.home);
+    disponiveis(&c, &qual)?.into_iter().find(|v| v.pasta == pasta).ok_or("Essa versão saiu da lista. Abra a lista de novo e escolha outra.")?;
+    let p = pacote(&c, &qual, &pasta)?;
+    install_pkg(&st, &c, &p)?;
+    Ok(format!("{} instalado. Escolha a versão no Painel para usar.", p.label))
+}
+
+// ---- versão nova da linha em uso: Node (mesma maior), Python e MariaDB (mesma maior.menor), como a correção do PHP ----
+
+#[derive(Serialize)]
+pub struct Atualizacao {
+    qual: &'static str, // node | python | mysql
+    nome: &'static str,
+    de: String,
+    para: String,
+    instalada: bool, // já baixada antes: o clique só troca
+    #[serde(skip)]
+    pasta: String,
+}
+
+// Primeiro "x.y.z" do nome: "node-v24.10.0-win-x64" -> (24, 10, 0), "mariadb-10.6.28-winx64" -> (10, 6, 28).
+fn tres_numeros(nome: &str) -> Option<(u32, u32, u32)> {
+    nome.split(|ch: char| !(ch.is_ascii_digit() || ch == '.')).find_map(|p| {
+        let mut n = p.split('.').map(|x| x.parse().ok());
+        let v = (n.next()??, n.next()??, n.next()??);
+        n.next().is_none().then_some(v)
+    })
+}
+
+// A mais nova da mesma linha, se for mais nova que a atual. Node: mesma maior (a LTS segue na linha); Python e
+// MariaDB: mesma maior.menor (trocar de série do MariaDB pede atualizar os dados, fora daqui).
+fn nova_da_linha(qual: &str, atual: (u32, u32, u32), candidatas: impl IntoIterator<Item = (u32, u32, u32)>) -> Option<(u32, u32, u32)> {
+    candidatas.into_iter().filter(|x| x.0 == atual.0 && (qual == "node" || x.1 == atual.1) && *x > atual).max()
+}
+
+// Versões de uma série do MariaDB (API de downloads), com o sha256 do zip do Windows x64.
+fn ler_mariadb(json: &str) -> Result<Vec<((u32, u32, u32), String)>, String> {
+    let v: serde_json::Value = serde_json::from_str(json).map_err(|_| LISTA_ESTRANHA.to_string())?;
+    Ok(v["releases"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(ver, _)| ver.chars().all(|ch| ch.is_ascii_digit() || ch == '.'))
+        .filter_map(|(ver, r)| {
+            let zip = format!("mariadb-{ver}-winx64.zip");
+            let sha = r["files"].as_array()?.iter().find(|f| f["file_name"] == zip.as_str())?["checksum"]["sha256sum"].as_str()?;
+            Some((tres_numeros(ver)?, sha.to_string()))
+        })
+        .collect())
+}
+
+fn atualizacao_de(c: &Cfg, qual: &'static str) -> Result<Option<Atualizacao>, String> {
+    let b = Path::new(&c.bin);
+    let (nome, atual) = match qual {
+        "node" => ("Node.js", nome_da_pasta(node_dir(c))),
+        "python" => ("Python", nome_da_pasta(python_dir(c))),
+        // só o MariaDB: uma pasta mysql-5.5 casaria com a série 5.5 do MariaDB
+        _ => ("MariaDB", Some(c.mysql.clone()).filter(|m| m.starts_with("mariadb-") && b.join("mysql").join(m).join("bin/mysqld.exe").is_file()).unwrap_or_default()),
+    };
+    let Some(v) = tres_numeros(&atual) else { return Ok(None) };
+    let candidatas: Vec<(u32, u32, u32)> = if qual == "mysql" {
+        ler_mariadb(&baixar_texto(&format!("https://downloads.mariadb.org/rest-api/mariadb/{}.{}/", v.0, v.1), "MariaDB")?)?.into_iter().map(|(n, _)| n).collect()
+    } else {
+        disponiveis(c, qual)?.iter().filter_map(|d| tres_numeros(&d.pasta)).collect()
+    };
+    let Some((x, y, z)) = nova_da_linha(qual, v, candidatas) else { return Ok(None) };
+    let pasta = match qual {
+        "node" => format!("node-v{x}.{y}.{z}-win-x64"),
+        "python" => format!("python-{x}.{y}.{z}"),
+        _ => format!("mariadb-{x}.{y}.{z}-winx64"),
+    };
+    let instalada = if qual == "mysql" { b.join("mysql").join(&pasta).join("bin/mysqld.exe").is_file() } else { versoes_de(c, qual).contains(&pasta) };
+    Ok(Some(Atualizacao { qual, nome, de: format!("{}.{}.{}", v.0, v.1, v.2), para: format!("{x}.{y}.{z}"), instalada, pasta }))
+}
+
+// Sem internet, a lista fica vazia (a tela some com o aviso).
+#[tauri::command(async)]
+pub fn atualizacoes(st: State<App>) -> Vec<Atualizacao> {
+    let c = load_cfg(&st.home);
+    ["node", "python", "mysql"].into_iter().filter_map(|q| atualizacao_de(&c, q).ok().flatten()).collect()
+}
+
+// Mesma série (10.6.x): a pasta de dados serve nas duas. Ligado, o MariaDB para, troca e liga de novo; se o novo não
+// subir, volta para o anterior.
+fn trocar_mariadb(st: &App, pasta: &str) -> Result<(), String> {
+    let mut c = load_cfg(&st.home);
+    let antiga = std::mem::replace(&mut c.mysql, pasta.to_string());
+    let ligado = running(st, "mysql");
+    if ligado {
+        do_stop(st, "mysql");
+    }
+    save_cfg(&st.home, &c)?;
+    if ligado {
+        if let Err(e) = do_start(st, "mysql") {
+            c.mysql = antiga;
+            save_cfg(&st.home, &c)?;
+            let _ = do_start(st, "mysql");
+            return Err(format!("O MariaDB novo ficou sem iniciar, e o Elefante voltou para o anterior. O motivo costuma estar no fim do log:\n{e}"));
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub fn atualizar(st: State<App>, qual: String) -> Result<String, String> {
+    let c = load_cfg(&st.home);
+    let q = ["node", "python", "mysql"].into_iter().find(|q| *q == qual).ok_or("Componente desconhecido.")?;
+    let a = atualizacao_de(&c, q)?.ok_or("Já está na versão mais nova da linha em uso. Nada a atualizar.")?;
+    if !a.instalada {
+        install_pkg(&st, &c, &pacote(&c, q, &a.pasta)?)?;
+    }
+    let onde = if q == "mysql" {
+        trocar_mariadb(&st, &a.pasta)?;
+        "em Ajustes"
+    } else {
+        trocar_ferramenta(&st, q, &a.pasta)?;
+        "no Painel"
+    };
+    Ok(format!("{} atualizado de {} para {}. A versão anterior continua instalada: dá para voltar {onde}.", a.nome, a.de, a.para))
 }
 
 // ---- correção (patch) do PHP ativo: 8.4.27 -> 8.4.28 ----
@@ -336,6 +709,118 @@ pub fn php_atualizar_patch(st: State<App>) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn node_lista_a_current_e_a_mais_nova_de_cada_lts_com_zip_do_windows() {
+        let json = r#"[
+          {"version":"v27.1.0","files":["linux-x64","win-x64-zip"],"lts":false},
+          {"version":"v27.0.0","files":["win-x64-zip"],"lts":false},
+          {"version":"v26.13.1","files":["win-x64-zip"],"lts":"Kona"},
+          {"version":"v26.13.0","files":["win-x64-zip"],"lts":"Kona"},
+          {"version":"v25.9.0","files":["win-x64-zip"],"lts":false},
+          {"version":"v24.11.0","files":["linux-x64"],"lts":"Krypton"},
+          {"version":"v24.10.0","files":["win-x64-zip"],"lts":"Krypton"},
+          {"version":"v../x","files":["win-x64-zip"],"lts":"Mal"}
+        ]"#;
+        let l = ler_node(json, &["node-v26.13.1-win-x64".into()]).unwrap();
+        let p: Vec<(&str, &str, bool)> = l.iter().map(|v| (v.pasta.as_str(), v.rotulo.as_str(), v.instalada)).collect();
+        assert_eq!(p, [
+            ("node-v27.1.0-win-x64", "v27.1.0 · Current", false),
+            ("node-v26.13.1-win-x64", "v26.13.1 · LTS Kona", true),
+            ("node-v24.10.0-win-x64", "v24.10.0 · LTS Krypton", false),
+        ]);
+        assert!(ler_node("<html>", &[]).is_err());
+    }
+
+    #[test]
+    fn versao_nova_so_da_mesma_linha() {
+        assert_eq!(tres_numeros("node-v24.10.0-win-x64"), Some((24, 10, 0)));
+        assert_eq!(tres_numeros("mariadb-10.6.28-winx64"), Some((10, 6, 28)));
+        assert_eq!(tres_numeros("python-3.14.2"), Some((3, 14, 2)));
+        assert_eq!(tres_numeros("node-sem-versao"), None);
+        let lista = [(26, 14, 0), (24, 23, 0), (22, 23, 5)];
+        assert_eq!(nova_da_linha("node", (24, 10, 0), lista), Some((24, 23, 0)), "o Node segue a linha 24, sem pular para a 26");
+        assert_eq!(nova_da_linha("node", (24, 23, 0), lista), None, "já na mais nova");
+        assert_eq!(nova_da_linha("python", (3, 13, 9), [(3, 14, 2), (3, 13, 11), (3, 13, 10)]), Some((3, 13, 11)), "o Python fica no 3.13");
+        assert_eq!(nova_da_linha("mysql", (10, 6, 28), [(10, 6, 27), (10, 11, 9)]), None, "o MariaDB não troca de série sozinho");
+    }
+
+    #[test]
+    fn mariadb_le_a_serie_com_o_sha256_do_zip_do_windows() {
+        let json = r#"{"releases":{
+          "10.6.29":{"files":[{"file_name":"mariadb-10.6.29.tar.gz","checksum":{"sha256sum":"x"}},{"file_name":"mariadb-10.6.29-winx64.zip","checksum":{"sha256sum":"abc"}}]},
+          "10.6.28":{"files":[{"file_name":"mariadb-10.6.28-winx64.msi","checksum":{"sha256sum":"y"}}]},
+          "10.6.x/../":{"files":[{"file_name":"mariadb-10.6.x/../-winx64.zip","checksum":{"sha256sum":"z"}}]}
+        }}"#;
+        assert_eq!(ler_mariadb(json).unwrap(), [((10, 6, 29), "abc".to_string())], "sem o zip do Windows, ou com nome estranho, fica de fora");
+    }
+
+    #[test]
+    fn python_lista_a_mais_nova_de_cada_3x_sem_as_de_teste() {
+        let json = r#"{"versions":["2.7.18","3.8.10","3.9.13","3.13.9","3.13.11","3.13.10","3.14.0-rc1","3.14.2","3.15.0a1"]}"#;
+        let l = ler_python(json, &["python-3.13.11".into()]).unwrap();
+        let p: Vec<(&str, bool)> = l.iter().map(|v| (v.pasta.as_str(), v.instalada)).collect();
+        assert_eq!(p, [("python-3.14.2", false), ("python-3.13.11", true), ("python-3.9.13", false)]);
+    }
+
+    #[test]
+    fn componentes_novos_reconhecem_o_que_ja_esta_na_bin() {
+        let h = std::env::temp_dir().join(format!("elefante-teste-componentes-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&h);
+        let c = Cfg { bin: fwd(&h), ..Cfg::default() };
+        let lista = pkgs(&c);
+        let p = |id: &str| lista.iter().find(|p| p.id == id).unwrap();
+        for id in ["node", "git", "pie", "cmder"] {
+            assert!(p(id).sha256.as_ref().is_some_and(|s| s.len() == 64), "{id}: a fonte publica o sha256");
+        }
+        assert!(["node", "git", "python", "pie", "ngrok", "cmder"].iter().all(|id| !pkg_installed(&c, p(id))));
+        // versões que você copiou à mão (como as do pacote) contam como instaladas
+        for f in ["nodejs/node-v24.0.0-win-x64/node.exe", "python/python-3.13/python.exe", "cmder/Cmder.exe", "git/cmd/git.exe", "pie/pie.phar", "ngrok/ngrok.exe"] {
+            fs::create_dir_all(h.join(f).parent().unwrap()).unwrap();
+            fs::write(h.join(f), "").unwrap();
+        }
+        assert!(["node", "git", "python", "pie", "ngrok", "cmder"].iter().all(|id| pkg_installed(&c, p(id))));
+        let _ = fs::remove_dir_all(&h);
+    }
+
+    #[test]
+    fn memcached_servidor_do_pacote_e_extensao_do_php_ativo() {
+        let h = std::env::temp_dir().join(format!("elefante-teste-memcached-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&h);
+        let url = |php: &str| pkgs(&Cfg { bin: fwd(&h), php: php.into(), ..Cfg::default() }).into_iter().find(|p| p.id == "memcached-ext").map(|p| p.url);
+        assert!(url("php-8.4.28-nts-Win32-vs17-x64").unwrap().ends_with("/php_memcached-3.4.0-8.4-nts-vs17-x64.zip"));
+        assert!(url("php-7.4.33-Win32-vc15-x64").unwrap().ends_with("/php_memcached-3.4.0-7.4-ts-vc15-x64.zip"));
+        assert_eq!(url("php-5.6.40-Win32-vc11-x64"), None, "sem build oficial antes do 7.2: o item some");
+
+        let c = Cfg { bin: fwd(&h), ..Cfg::default() };
+        let srv = pkgs(&c).into_iter().find(|p| p.id == "memcached").unwrap();
+        assert!(!pkg_installed(&c, &srv));
+        fs::create_dir_all(h.join("memcached/memcached-1.6.8-win64-mingw")).unwrap();
+        fs::write(h.join("memcached/memcached-1.6.8-win64-mingw/memcached.exe"), "").unwrap();
+        assert!(pkg_installed(&c, &srv), "a pasta por versão do pacote conta");
+
+        // DLL da extensão em ext\, as bibliotecas dela ao lado do php.exe, .pdb fica de fora, e liga no php.ini
+        let (zip, php) = (h.join("zip"), h.join("php"));
+        for d in [&zip, &php.join("ext")] {
+            fs::create_dir_all(d).unwrap();
+        }
+        for f in ["php_memcached.dll", "libmemcached.dll", "libhashkit.dll", "libmemcached.pdb", "memcached.ini"] {
+            fs::write(zip.join(f), f).unwrap();
+        }
+        fs::write(php.join("php.ini"), "[PHP]
+extension=curl
+").unwrap();
+        instalar_extensao(&zip, &php, "memcached").unwrap();
+        assert!(php.join("ext/php_memcached.dll").is_file() && php.join("libmemcached.dll").is_file() && php.join("libhashkit.dll").is_file());
+        assert!(!php.join("php_memcached.dll").exists() && !php.join("libmemcached.pdb").exists());
+        assert_eq!(fs::read_to_string(php.join("php.ini")).unwrap(), "[PHP]
+extension=curl
+extension=memcached
+");
+        fs::remove_file(zip.join("php_memcached.dll")).unwrap();
+        assert!(instalar_extensao(&zip, &php, "memcached").unwrap_err().contains("faltou o php_memcached.dll"));
+        let _ = fs::remove_dir_all(&h);
+    }
 
     #[test]
     fn opcache_so_carrega_antes_do_85() {

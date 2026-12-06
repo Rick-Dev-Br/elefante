@@ -75,6 +75,7 @@
   .nav:active { transform:scale(.98); background:var(--press) }
   .nav[aria-current="page"] { background:var(--surface-3); color:var(--text) }
   .nav[aria-current="page"] .ic { color:var(--accent-fg) }
+  .nav .dot { margin-left:auto; width:7px; height:7px; border-radius:50%; background:var(--warn); flex:none }
   .nav .count { margin-left:auto; font-size:11px; color:var(--subtle); background:var(--hover); padding:1px 7px; border-radius:99px; min-width:22px; text-align:center }
   .rail-foot { margin-top:auto; display:flex; flex-direction:column; gap:10px; padding:0 4px }
   .sign { color:var(--subtle); font-size:11px; line-height:1.4 } .sign b { color:var(--muted); font-weight:600 }
@@ -86,7 +87,7 @@
   .pill[data-s="all"] { color:var(--text); border-color:var(--ok-tint) } .pill[data-s="all"] .d { background:var(--ok); box-shadow:0 0 0 3px var(--ok-tint) }
   .pill[data-s="some"] .d { background:var(--warn); box-shadow:0 0 0 3px var(--warn-tint) }
   .view { display:none; animation:entra var(--duration-default) var(--ease-out) }
-  body[data-view="painel"] #v-painel, body[data-view="sites"] #v-sites, body[data-view="bancos"] #v-bancos, body[data-view="processos"] #v-processos, body[data-view="logs"] #v-logs, body[data-view="firewall"] #v-firewall, body[data-view="ajustes"] #v-ajustes { display:block }
+  body[data-view="painel"] #v-painel, body[data-view="sites"] #v-sites, body[data-view="bancos"] #v-bancos, body[data-view="processos"] #v-processos, body[data-view="logs"] #v-logs, body[data-view="firewall"] #v-firewall, body[data-view="ajustes"] #v-ajustes, body[data-view="php"] #v-php { display:block }
   @keyframes entra { from { opacity:0; transform:translateY(6px) } to { opacity:1; transform:none } }
   h2 { margin:26px 0 10px; font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.09em; color:var(--subtle) }
   h2:first-child { margin-top:0 }
@@ -104,7 +105,9 @@
   .btn.small { height:28px; padding:0 10px; font-size:12px }
   .btn.icon { width:30px; height:30px; padding:0; border-color:transparent; background:transparent; color:var(--muted) }
   .btn.icon:hover { background:var(--hover); color:var(--text); border-color:transparent }
-  .btn.loading { pointer-events:none } .btn.loading::before { content:""; width:13px; height:13px; border-radius:50%; border:2px solid currentColor; border-right-color:transparent; animation:gira .7s linear infinite }
+  .loading { pointer-events:none } .loading > .ic { display:none }
+  .btn.loading::before, .tile.loading::before, .toast .spin { content:""; display:inline-block; flex:none; width:13px; height:13px; border-radius:50%; border:2px solid currentColor; border-right-color:transparent; animation:gira .7s linear infinite }
+  .tile.loading::before { width:16px; height:16px; margin:2px; color:var(--accent-fg) } .toast .spin { width:15px; height:15px; color:var(--accent-fg) }
   @keyframes gira { to { transform:rotate(360deg) } }
 
   /* ---------- listas / grupos ---------- */
@@ -145,6 +148,8 @@
   .toolbar { display:flex; align-items:center; gap:10px; margin-bottom:12px } .toolbar .field { max-width:260px } .toolbar .sp { flex:1 } .toolbar.wrap { flex-wrap:wrap }
   .pedir { display:flex; align-items:center; gap:10px; padding:10px 16px; border-bottom:1px solid var(--border); background:var(--surface-2) }
   .pedir label { color:var(--muted); font-size:12px; white-space:nowrap } .pedir .field { flex:1; min-width:120px; height:28px }
+  .pedir.so-texto label { flex:1; white-space:normal; color:var(--text); font-size:12.5px }
+  .pedir.solto { margin-top:12px; border:1px solid var(--border); border-radius:12px }
   .bk summary { display:flex; align-items:center; gap:10px; padding:10px 16px; cursor:pointer; list-style:none; border-bottom:1px solid var(--border); transition:background-color var(--duration-fast) var(--ease-out) }
   .bk summary::-webkit-details-marker { display:none } .bk summary:hover { background:var(--hover) }
   .bk summary::before { content:"›"; color:var(--subtle); font-size:15px; line-height:1; transition:transform var(--duration-fast) var(--ease-out) } .bk[open] summary::before { transform:rotate(90deg) }
@@ -236,11 +241,12 @@
     <nav aria-label="Seções">
       <button class="nav" data-go="painel" aria-current="page"><svg class="ic"><use href="#i-grid"/></svg><span>Painel</span></button>
       <button class="nav" data-go="sites"><svg class="ic"><use href="#i-window"/></svg><span>Sites</span><em class="count" id="c-sites" style="font-style:normal">0</em></button>
+      <button class="nav" data-go="php"><svg class="ic"><use href="#i-box"/></svg><span>PHP</span></button>
       <button class="nav" data-go="bancos"><svg class="ic"><use href="#i-db"/></svg><span>Bancos de dados</span></button>
       <button class="nav" data-go="processos"><svg class="ic"><use href="#i-activity"/></svg><span>Processos</span><em class="count" id="c-procs" style="font-style:normal">0</em></button>
       <button class="nav" data-go="logs"><svg class="ic"><use href="#i-log"/></svg><span>Logs</span></button>
       <button class="nav" data-go="firewall"><svg class="ic"><use href="#i-shield"/></svg><span>Bloqueio de rede</span></button>
-      <button class="nav" data-go="ajustes"><svg class="ic"><use href="#i-sliders"/></svg><span>Ajustes</span></button>
+      <button class="nav" data-go="ajustes"><svg class="ic"><use href="#i-sliders"/></svg><span>Ajustes</span><i class="dot" id="aj_dot" title="Alterações não salvas" hidden></i></button>
     </nav>
     <div class="rail-foot">
       <button class="nav" id="theme" aria-label="Alternar tema claro e escuro"><svg class="ic" id="theme-ic"><use href="#i-sun"/></svg><span id="theme-tx">Tema claro</span></button>
@@ -259,9 +265,25 @@
       <svg class="ic"><use href="#i-alert"/></svg>
       <div>Falta o <b>Visual C++ Redistributable 2015-2022 (x64)</b>, que o Apache, o PHP e o MariaDB precisam. <a data-url="https://aka.ms/vs/17/release/vc_redist.x64.exe">Baixar da Microsoft</a>, instalar e reabrir o Elefante.</div>
     </div>
+    <div class="banner" id="vc2012" hidden>
+      <svg class="ic"><use href="#i-alert"/></svg>
+      <div>O PHP ou o Apache em uso precisa do <b>Visual C++ Redistributable 2012 (x64)</b>, que o 2015-2022 não substitui. <a data-url="https://www.microsoft.com/download/details.aspx?id=30679">Baixar da Microsoft</a> (o vcredist_x64.exe), instalar e ligar o serviço de novo.</div>
+    </div>
+    <div class="banner" id="cfg_ruim" hidden>
+      <svg class="ic"><use href="#i-alert"/></svg>
+      <div>O arquivo de configuração ficou ilegível, e o Elefante está usando os valores padrão. Uma cópia dele está em <b>config.json.bak</b>, na pasta de dados. <a id="cfg_ruim_bt">Confira os Ajustes</a> e clique em Salvar.</div>
+    </div>
+    <div class="banner" id="atualizacao" hidden>
+      <svg class="ic"><use href="#i-download"/></svg>
+      <div id="atualizacao_tx"></div>
+    </div>
     <div class="banner" id="php_patch" hidden>
       <svg class="ic"><use href="#i-download"/></svg>
       <div id="php_patch_tx"></div>
+    </div>
+    <div class="banner" id="atualizacoes" hidden>
+      <svg class="ic"><use href="#i-download"/></svg>
+      <div id="atualizacoes_tx"></div>
     </div>
 
     <!-- ===== PAINEL ===== -->
@@ -270,11 +292,15 @@
       <div class="group">
         <div class="row-i" id="s-apache"><div class="ico-tile"><svg class="ic"><use href="#i-globe"/></svg><i class="st"></i></div><div class="grow"><b>Apache</b><small id="p-apache">…</small></div><button class="switch" role="switch" aria-checked="false" aria-label="Apache" data-svc="apache"></button></div>
         <div class="row-i" id="s-nginx"><div class="ico-tile"><svg class="ic"><use href="#i-globe"/></svg><i class="st"></i></div><div class="grow"><b>Nginx</b><small id="p-nginx">…</small></div><button class="switch" role="switch" aria-checked="false" aria-label="Nginx" data-svc="nginx"></button></div>
-        <div class="row-i" id="s-php"><div class="ico-tile"><svg class="ic"><use href="#i-box"/></svg></div><div class="grow"><b>PHP</b><small>Versão usada pelo servidor web, pelo terminal e pelos processos</small></div><select class="field" id="php_ver" aria-label="Versão do PHP" style="width:auto;max-width:270px"></select></div>
+        <div class="row-i" id="s-php"><div class="ico-tile"><svg class="ic"><use href="#i-box"/></svg></div><div class="grow"><b>PHP</b><small>Versão usada pelo servidor web, pelo terminal e pelos processos</small></div><select class="field php-ver" id="php_ver" aria-label="Versão do PHP" style="width:auto;max-width:270px"></select></div>
+        <div class="row-i"><div class="ico-tile"><svg class="ic"><use href="#i-code"/></svg></div><div class="grow"><b>Node.js</b><small>Versão do terminal, dos processos e do PATH</small></div><select class="field" id="node_ver" aria-label="Versão do Node.js" style="width:auto;max-width:270px"></select><button class="btn icon" data-baixar-versao="node" title="Baixar outra versão do Node.js" aria-label="Baixar outra versão do Node.js"><svg class="ic"><use href="#i-download"/></svg></button></div>
+        <div class="row-i"><div class="ico-tile"><svg class="ic"><use href="#i-code"/></svg></div><div class="grow"><b>Python</b><small>Versão do terminal, dos processos e do PATH</small></div><select class="field" id="python_ver" aria-label="Versão do Python" style="width:auto;max-width:270px"></select><button class="btn icon" data-baixar-versao="python" title="Baixar outra versão do Python" aria-label="Baixar outra versão do Python"><svg class="ic"><use href="#i-download"/></svg></button></div>
         <div class="row-i" id="s-mysql"><div class="ico-tile"><svg class="ic"><use href="#i-db"/></svg><i class="st"></i></div><div class="grow"><b>MariaDB</b><small id="p-mysql">…</small></div><button class="switch" role="switch" aria-checked="false" aria-label="MariaDB" data-svc="mysql"></button></div>
+        <div class="row-i" id="s-postgres"><div class="ico-tile"><svg class="ic"><use href="#i-db"/></svg><i class="st"></i></div><div class="grow"><b>PostgreSQL</b><small id="p-postgres">…</small></div><button class="switch" role="switch" aria-checked="false" aria-label="PostgreSQL" data-svc="postgres"></button></div>
         <div class="row-i" id="s-redis"><div class="ico-tile"><svg class="ic"><use href="#i-layers"/></svg><i class="st"></i></div><div class="grow"><b>Redis</b><small id="p-redis">…</small></div><button class="switch" role="switch" aria-checked="false" aria-label="Redis" data-svc="redis"></button></div>
+        <div class="row-i" id="s-memcached"><div class="ico-tile"><svg class="ic"><use href="#i-box"/></svg><i class="st"></i></div><div class="grow"><b>Memcached</b><small id="p-memcached">…</small></div><button class="switch" role="switch" aria-checked="false" aria-label="Memcached" data-svc="memcached"></button></div>
         <div class="row-i" id="s-mailpit"><div class="ico-tile"><svg class="ic"><use href="#i-mail"/></svg><i class="st"></i></div><div class="grow"><b>Mailpit</b><small id="p-mailpit">…</small></div><button class="switch" role="switch" aria-checked="false" aria-label="Mailpit" data-svc="mailpit"></button></div>
-        <div class="row-i" id="s-xdebug"><div class="ico-tile"><svg class="ic"><use href="#i-code"/></svg><i class="st"></i></div><div class="grow"><b>Xdebug</b><small id="p-xdebug">…</small></div><button class="switch" role="switch" aria-checked="false" aria-label="Xdebug" id="xdebug"></button></div>
+        <div class="row-i xd-row"><div class="ico-tile"><svg class="ic"><use href="#i-code"/></svg><i class="st"></i></div><div class="grow"><b>Xdebug</b><small class="xd-tx">…</small></div><button class="switch" role="switch" aria-checked="false" aria-label="Xdebug" data-xdebug></button></div>
       </div>
 
       <h2>Atalhos</h2>
@@ -284,7 +310,9 @@
         <button class="tile" id="mail"><svg class="ic"><use href="#i-mail"/></svg>E-mails</button>
         <button class="tile" id="term"><svg class="ic"><use href="#i-term"/></svg>Terminal</button>
         <button class="tile" id="www"><svg class="ic"><use href="#i-folder"/></svg>Pasta dos sites</button>
+        <button class="tile" id="diag_bt" title="Confere portas, Visual C++, versões, hosts, PATH e certificado"><svg class="ic"><use href="#i-activity"/></svg>Diagnóstico</button>
       </div>
+      <div class="group" id="diag" hidden style="margin-top:14px"></div>
 
       <h2>Novo projeto</h2>
       <form class="newproj" id="new" autocomplete="off">
@@ -311,7 +339,12 @@
         <span class="sp"></span>
         <button class="btn" id="hosts" hidden><svg class="ic sm"><use href="#i-globe"/></svg><span id="hosts_tx"></span></button>
         <button class="btn" id="ssl" hidden></button>
+        <button class="btn" id="proxy_novo" title="Endereço .lvh.me para um servidor de desenvolvimento (Vite, Next, Node)"><svg class="ic sm"><use href="#i-plus"/></svg>Novo proxy</button>
         <button class="btn" id="reload"><svg class="ic sm"><use href="#i-refresh"/></svg>Recarregar</button>
+      </div>
+      <div class="banner" id="share_bn" hidden>
+        <svg class="ic"><use href="#i-globe"/></svg>
+        <div id="share_tx"></div>
       </div>
       <div class="group" id="sites"></div>
     </section>
@@ -323,6 +356,7 @@
         <button class="btn" id="db_backup"><svg class="ic sm"><use href="#i-download"/></svg>Backup de todos</button>
         <button class="btn" id="db_novo"><svg class="ic sm"><use href="#i-plus"/></svg>Criar banco</button>
         <span class="sp"></span>
+        <button class="btn" id="adminer" title="localhost/adminer · usuário root, senha elefante"><svg class="ic sm"><use href="#i-db"/></svg>Abrir Adminer</button>
         <button class="btn" id="db2"><svg class="ic sm"><use href="#i-db"/></svg>Abrir HeidiSQL</button>
       </div>
       <div class="group" id="dbs"></div>
@@ -353,7 +387,8 @@
         <label for="pr_name">Nome</label><input class="field" id="pr_name" placeholder="API Laravel…" required>
         <label for="pr_cmd">Comando</label><input class="field" id="pr_cmd" list="pr_cmds" placeholder="php artisan serve --port=8000…" spellcheck="false" required>
         <label for="pr_cwd">Pasta</label><input class="field" id="pr_cwd" list="pr_dirs" placeholder="C:\elefante\www\meu-projeto…" spellcheck="false" required>
-        <span></span><div><button class="btn primary"><svg class="ic sm"><use href="#i-plus"/></svg>Adicionar processo</button></div>
+        <span></span><label class="check"><input type="checkbox" id="pr_auto"> Sobe com “Iniciar tudo”, depois dos serviços</label>
+        <span></span><div><button class="btn primary" id="pr_add"><svg class="ic sm"><use href="#i-plus"/></svg>Adicionar processo</button></div>
       </form>
       <datalist id="pr_cmds"><option value="php artisan serve --port=8000"><option value="php artisan queue:work"><option value="php artisan schedule:work"><option value="npm run dev"><option value="npm run build"></datalist>
       <datalist id="pr_dirs"></datalist>
@@ -367,8 +402,11 @@
           <optgroup label="Servidor web"><option value="apache-error">Apache · erros</option><option value="apache-access">Apache · acessos</option><option value="nginx-error">Nginx · erros</option><option value="nginx-access">Nginx · acessos</option></optgroup>
           <option value="php">PHP</option>
           <optgroup label="MariaDB"><option value="mysql">MariaDB · serviço</option><option value="mysql-lentas">MariaDB · consultas lentas</option><option value="mysql-consultas">MariaDB · todas as consultas</option></optgroup>
+          <option value="postgres">PostgreSQL</option>
           <option value="redis">Redis</option>
+          <option value="memcached">Memcached</option>
           <option value="mailpit">Mailpit</option>
+          <option value="elefante">Elefante</option>
         </select>
         <input class="field" id="log_q" placeholder="Filtrar linhas…" spellcheck="false" aria-label="Filtrar linhas do log" style="max-width:180px">
         <label class="check"><input type="checkbox" id="log_vivo" checked> Ao vivo</label>
@@ -411,14 +449,13 @@
         <label for="p_backups">Pasta de backups</label><input class="field" id="p_backups" spellcheck="false">
         <label for="p_apache">Versão do Apache</label><select class="field" id="p_apache"></select>
         <label for="p_nginx">Versão do Nginx</label><select class="field" id="p_nginx"></select>
-        <label for="p_php">Versão do PHP</label><select class="field" id="p_php"></select>
         <label for="p_mysql">Versão do MariaDB</label><select class="field" id="p_mysql"></select>
         <label for="p_domain">Domínio dos sites</label><input class="field" id="p_domain" spellcheck="false">
       </div>
       <h2>Serviços e portas</h2>
       <div class="svc-grid" id="svcs"></div>
       <p class="sub" style="margin:10px 0 0">Marcados sobem com “Iniciar tudo”. Apache e Nginx podem rodar juntos, cada um nas suas portas; os links dos sites usam as do Apache, ou as do Nginx quando só ele está marcado.<br>
-        127.0.0.1 abre só neste computador. 0.0.0.0 abre também para outros aparelhos da sua rede: na primeira vez o Windows pergunta se libera no Firewall, e do celular o site abre pelo IP mostrado no Painel (os endereços .lvh.me só funcionam aqui). MariaDB e Redis vêm sem senha: deixe os dois em 127.0.0.1, a não ser numa rede de confiança. Na rede, os sites não listam arquivos nem servem .env e .git, e a tela do Mailpit continua só neste PC (vai para a rede só o envio de e-mail).</p>
+        127.0.0.1 abre só neste computador. 0.0.0.0 abre também para outros aparelhos da sua rede: na primeira vez o Windows pergunta se libera no Firewall, e do celular o site abre pelo IP mostrado no Painel (os endereços .lvh.me só funcionam aqui). MariaDB, Redis e Memcached vêm sem senha: deixe os três em 127.0.0.1, a não ser numa rede de confiança. O PostgreSQL também vem sem senha, mas só aceita conexões deste PC até você liberar outros endereços no pg_hba.conf da pasta de dados dele. Na rede, os sites não listam arquivos nem servem .env e .git, e a tela do Mailpit continua só neste PC (vai para a rede só o envio de e-mail).</p>
       <h2>Comportamento</h2>
       <div class="form-grid">
         <span>HTTPS</span><label class="check"><input type="checkbox" id="p_ssl"> Sites também em https://</label>
@@ -427,10 +464,26 @@
         <label for="p_terminal">Terminal</label><select class="field" id="p_terminal" style="width:auto" title="O que abre no atalho Terminal e no botão de terminal de cada site, já com o PHP, o Composer e o Node ativos"></select>
         <span>PATH do Windows</span><div class="line"><label class="check"><input type="checkbox" id="p_envauto"> Manter as versões ativas no PATH do Windows (ao abrir o Elefante e ao trocar de versão)</label><button type="button" class="btn small" id="path_recarregar" title="Tira do PATH o que o Elefante pôs antes e as pastas apagadas da bin, e põe as versões ativas">Recarregar agora</button></div>
         <span>Backup</span><label class="check"><input type="checkbox" id="p_bauto"> Salvar os bancos sozinho uma vez por dia, com o MariaDB ligado (guarda os 5 últimos)</label>
+        <span>Temporários</span><div class="line"><span class="sub" style="margin:0">Logs, sessões do PHP, sobras de download e o cache dos projetos (storage e bootstrap/cache). Bancos, certificados e configurações ficam.</span><button type="button" class="btn small" id="limpar_tmp" title="Mostra quantos arquivos saem e pede confirmação. Precisa de tudo parado no Painel">Limpar temporários</button></div>
       </div>
-      <div class="line" style="margin-top:14px"><button class="btn primary" id="saveprefs"><svg class="ic sm"><use href="#i-check"/></svg>Salvar</button><span id="pmsg" style="color:var(--muted)"></span></div>
+      <div class="line" style="margin-top:14px"><button class="btn primary" id="saveprefs"><svg class="ic sm"><use href="#i-check"/></svg>Salvar</button><span id="pmsg" style="color:var(--warn)"></span></div>
 
-      <h2>PHP ativo <span id="php_nome" style="text-transform:none;letter-spacing:0;font-weight:400"></span></h2>
+      <h2>Componentes <span id="ncomp" style="text-transform:none;letter-spacing:0;font-weight:400"></span></h2>
+      <div class="group" id="comps"></div>
+
+      <h2>Sobre</h2>
+      <div class="group" id="sobre"><div class="row-i"><div class="ico-tile" style="color:var(--accent-fg)"><svg class="ic"><use href="#i-box"/></svg></div><div class="grow"><b>Elefante <span id="ver2"></span></b><small>Criado por Rick-Dev-Br · © 2026 Rick-Dev-Br. Todos os direitos reservados.</small></div></div></div>
+    </section>
+
+    <!-- ===== PHP ===== -->
+    <section class="view" id="v-php">
+      <h2>Versão ativa</h2>
+      <div class="group">
+        <div class="row-i"><div class="ico-tile"><svg class="ic"><use href="#i-box"/></svg></div><div class="grow"><b>PHP</b><small>Usado pelo servidor web, pelo terminal e pelos processos. Trocar aqui ou no Painel dá no mesmo.</small></div><select class="field php-ver" id="php_ver2" aria-label="Versão do PHP" style="width:auto;max-width:270px"></select></div>
+        <div class="row-i xd-row"><div class="ico-tile"><svg class="ic"><use href="#i-code"/></svg><i class="st"></i></div><div class="grow"><b>Xdebug</b><small class="xd-tx">…</small></div><button class="switch" role="switch" aria-checked="false" aria-label="Xdebug" data-xdebug></button></div>
+      </div>
+
+      <h2>Limites e extensões <span id="php_nome" style="text-transform:none;letter-spacing:0;font-weight:400"></span></h2>
       <div class="form-grid">
         <label for="l_memory_limit">Memória por requisição</label><input class="field" id="l_memory_limit" placeholder="512M" spellcheck="false">
         <label for="l_upload_max_filesize">Maior arquivo enviado</label><input class="field" id="l_upload_max_filesize" placeholder="64M" spellcheck="false">
@@ -447,12 +500,6 @@
         <select class="field" id="php_disp" aria-label="Versão para baixar" hidden></select>
         <button class="btn" id="php_baixar" hidden><svg class="ic sm"><use href="#i-download"/></svg>Baixar e instalar</button>
       </div>
-
-      <h2>Componentes <span id="ncomp" style="text-transform:none;letter-spacing:0;font-weight:400"></span></h2>
-      <div class="group" id="comps"></div>
-
-      <h2>Sobre</h2>
-      <div class="group" id="sobre"><div class="row-i"><div class="ico-tile" style="color:var(--accent-fg)"><svg class="ic"><use href="#i-box"/></svg></div><div class="grow"><b>Elefante <span id="ver2"></span></b><small>Criado por Rick-Dev-Br · © 2026 Rick-Dev-Br. Todos os direitos reservados.</small></div></div></div>
     </section>
   </main>
 </div>
@@ -464,49 +511,66 @@ const $ = (id) => document.getElementById(id);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ic = (n, c = '') => `<svg class="ic ${c}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-let cur = null, busy = 0, sitesSig = '', phpSig = '';
+let cur = null, busy = 0, sitesSig = '', phpSig = '', vcSig = '', ferrSig = '';
 const fmtMb = (mb) => (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb} MB`).replace('.', ',');
 
 /* ---------- avisos (toasts) ---------- */
+// kind: ok e info somem sozinhos; err fica até fechar no X; busy (trabalhando, com spinner) fica até virar ok ou err.
+// Devolve { ok(msg), err(msg), fechar() } para trocar o mesmo aviso no lugar quando o trabalho acabar.
 function toast(msg, kind = 'info', opts = {}) {
   const el = document.createElement('div');
-  el.className = 'toast ' + kind; el.setAttribute('role', kind === 'err' ? 'alert' : 'status');
-  el.innerHTML = `<span class="t-ic">${ic(kind === 'ok' ? 'check' : kind === 'err' ? 'alert' : 'info')}</span><div class="t-body"><div class="t-msg"></div></div><button class="btn icon small" aria-label="Fechar">${ic('x', 'sm')}</button>`;
-  el.querySelector('.t-msg').textContent = msg;
-  const close = () => { if (el.classList.contains('out')) return; el.classList.add('out'); setTimeout(() => el.remove(), 160); };
+  el.innerHTML = `<span class="t-ic"></span><div class="t-body"><div class="t-msg"></div></div><button class="btn icon small" aria-label="Fechar">${ic('x', 'sm')}</button>`;
+  let timer = 0;
+  const close = () => { clearTimeout(timer); if (el.classList.contains('out')) return; el.classList.add('out'); setTimeout(() => el.remove(), 160); };
+  const pinta = (m, k) => {
+    // fechado no X (ou tirado pelo limite) antes de acabar: o erro aparece num aviso novo
+    if (k === 'err' && el.dataset.k && (!el.isConnected || el.classList.contains('out'))) return toast(m, 'err');
+    el.className = 'toast ' + k; el.dataset.k = k; el.setAttribute('role', k === 'err' ? 'alert' : 'status');
+    el.querySelector('.t-ic').innerHTML = k === 'busy' ? '<i class="spin"></i>' : ic(k === 'ok' ? 'check' : k === 'err' ? 'alert' : 'info');
+    el.querySelector('.t-msg').textContent = m;
+    clearTimeout(timer);
+    if (k === 'ok' || k === 'info') timer = setTimeout(close, opts.action ? 20000 : 4500);
+  };
+  pinta(msg, kind);
   if (opts.action) {
     const b = document.createElement('button'); b.className = 'btn small danger'; b.textContent = opts.action.label;
-    b.onclick = async () => { b.disabled = true; try { await opts.action.run(); } catch (e) { fail(e); } close(); };
+    b.onclick = async () => {
+      // com `confirmar`: o 1º clique mostra o que acontece e vira "Confirmar"; o aviso deixa de sumir sozinho
+      if (opts.action.confirmar && !b.dataset.confirmado) { b.dataset.confirmado = '1'; el.querySelector('.t-msg').textContent += '\n' + opts.action.confirmar; b.textContent = 'Confirmar'; clearTimeout(timer); return; }
+      b.disabled = true; try { await opts.action.run(); } catch (e) { fail(e); } close();
+    };
     el.querySelector('.t-body').appendChild(b);
   }
   el.querySelector('button.icon').onclick = close;
   $('toasts').appendChild(el);
-  while ($('toasts').children.length > 4) $('toasts').firstChild.remove();
-  setTimeout(close, opts.action ? 20000 : kind === 'err' ? 12000 : 4500);
+  // mais de 4: sai o mais antigo que não é erro nem trabalho em andamento
+  while ($('toasts').children.length > 4) { const l = [...$('toasts').children]; (l.find((x) => x.dataset.k !== 'err' && x.dataset.k !== 'busy') || l[0]).remove(); }
+  return { ok: (m) => pinta(m, 'ok'), err: (m) => pinta(String(m), 'err'), fechar: close };
 }
 
-function fail(e) {
+// Mostra o erro (no aviso `t`, se veio de um trabalho em andamento) e o registra no log do Elefante.
+// registrar = false: o erro veio do próprio Elefante, que já registrou.
+function fail(e, t = null, registrar = true) {
   const txt = String(e);
+  if (registrar) invoke('registrar_erro', { msg: txt }).catch(() => {});
+  if (t) t.err(txt); else toast(txt, 'err');
   const m = /Porta (\d+) já está em uso/.exec(txt);
   if (m) {
-    toast(txt, 'err');
     invoke('porta_dono', { port: +m[1] }).then((o) => {
       if (!o || o.name.toLowerCase() === 'elefante.exe') return;
-      toast(`${o.name} (PID ${o.pid}) está usando a porta ${m[1]}.`, 'info', { action: { label: `Encerrar ${o.name}`, run: async () => {
-        if (!confirm(`Encerrar ${o.name} (PID ${o.pid})?\n${o.exe || ''}\n\nTrabalho não salvo nesse programa pode ser perdido.`)) return;
-        toast(await invoke('encerrar_dono_porta', { port: +m[1] }), 'ok');
-      } } });
+      toast(`${o.name} (PID ${o.pid}) está usando a porta ${m[1]}.`, 'info', { action: { label: `Encerrar ${o.name}`, confirmar: 'Trabalho não salvo nesse programa pode ser perdido.',
+        run: async () => toast(await invoke('encerrar_dono_porta', { port: +m[1] }), 'ok') } });
     }).catch(() => {});
-  } else toast(txt, 'err');
+  }
 }
 
 /* ---------- navegação ---------- */
-const TITULOS = { painel: 'Painel', sites: 'Sites', bancos: 'Bancos de dados', processos: 'Processos', logs: 'Logs', firewall: 'Bloqueio de rede', ajustes: 'Ajustes' };
+const TITULOS = { painel: 'Painel', sites: 'Sites', php: 'PHP', bancos: 'Bancos de dados', processos: 'Processos', logs: 'Logs', firewall: 'Bloqueio de rede', ajustes: 'Ajustes' };
 function go(v) {
   document.body.dataset.view = v; $('title').textContent = TITULOS[v];
   $$('.nav[data-go]').forEach((b) => { if (b.dataset.go === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   $('v-' + v).style.animation = 'none'; void $('v-' + v).offsetWidth; $('v-' + v).style.animation = '';
-  if (v === 'sites') { renderSites(true); loadSitesInfo(); } if (v === 'bancos') loadDbs(); if (v === 'processos') loadProcs(); if (v === 'logs') abrirLogs().catch(fail); if (v === 'firewall') loadFw().catch(fail); if (v === 'ajustes') { loadPrefs().catch(fail); loadComps().catch(fail); loadPhp().catch(fail); } if (v === 'painel') loadPhpPainel().catch(fail);
+  if (v === 'sites') { renderSites(true); loadSitesInfo(); } if (v === 'bancos') loadDbs(); if (v === 'processos') loadProcs(); if (v === 'logs') abrirLogs().catch(fail); if (v === 'firewall') loadFw().catch(fail); if (v === 'ajustes') { loadPrefs().catch(fail); loadComps().catch(fail); } if (v === 'php') { loadPhp().catch(fail); loadPhpPainel().catch(fail); } if (v === 'painel') loadPhpPainel().catch(fail);
 }
 $$('.nav[data-go]').forEach((b) => b.addEventListener('click', () => go(b.dataset.go)));
 
@@ -520,15 +584,16 @@ $('theme').onclick = () => setTheme(document.documentElement.dataset.theme === '
 setTheme(document.documentElement.dataset.theme, false);
 
 /* ---------- serviços ---------- */
-const SERVICOS = ['mysql', 'redis', 'apache', 'nginx', 'mailpit']; // ordem de subida (a mesma do Elefante)
+const SERVICOS = ['mysql', 'postgres', 'redis', 'memcached', 'apache', 'nginx', 'mailpit']; // ordem de subida (a mesma do Elefante)
 const tudoNoAr = (s) => s.iniciar.length > 0 && s.iniciar.every((x) => s[x]);
 // "ip:porta" de cada porta. Quem escuta em 0.0.0.0 aparece com o IP deste PC na rede: é o que se abre de outro aparelho.
 function enderecos(s, svc) {
   const l = s.enderecos[svc] || [], rede = l.some((e) => e.startsWith('0.0.0.0:'));
   return l.map((e) => (e.startsWith('0.0.0.0:') && s.ip_rede ? s.ip_rede + e.slice(7) : e)).join(' · ') + (rede ? ' · aberto na rede local' : '');
 }
-async function refresh() {
-  if (busy) return;
+// forcar: atualiza mesmo com uma ação segurando o refresh (o "Iniciar tudo" pinta cada linha quando o serviço sobe)
+async function refresh(forcar = false) {
+  if (busy && !forcar) return;
   const s = cur = await invoke('status');
   const lista = s.iniciar, on = lista.filter((x) => s[x]).length;
   $('summary').dataset.s = on === 0 ? 'none' : on === lista.length ? 'all' : 'some';
@@ -538,47 +603,116 @@ async function refresh() {
   $('all').classList.toggle('primary', !tudo); $('all').classList.toggle('danger', tudo); // laranja = ação principal; parar = perigo
   for (const svc of SERVICOS) {
     const row = $('s-' + svc), sw = row.querySelector('.switch'), ligado = !!s[svc];
-    const falta = (svc === 'mailpit' && !s.mailpit_ok) || (svc === 'redis' && !s.redis_ok);
+    const falta = (svc === 'mailpit' && !s.mailpit_ok) || (svc === 'redis' && !s.redis_ok) || (svc === 'memcached' && !s.memcached_ok) || (svc === 'postgres' && !s.postgres_ok);
     row.classList.toggle('on', ligado); sw.setAttribute('aria-checked', ligado); sw.disabled = falta;
-    $('p-' + svc).textContent = falta ? `não encontrado em bin\\${svc} · instale em Ajustes → Componentes` : `${ligado ? 'rodando' : 'parado'} · ${enderecos(s, svc)}`;
+    $('p-' + svc).textContent = falta ? `não encontrado em bin\\${svc === 'postgres' ? 'postgresql' : svc} · instale em Ajustes → Componentes` : `${ligado ? 'rodando' : 'parado'} · ${enderecos(s, svc)}`;
   }
-  $('s-xdebug').classList.toggle('on', s.xdebug); $('xdebug').setAttribute('aria-checked', s.xdebug);
-  $('p-xdebug').textContent = s.xdebug ? 'ligado · porta 9003 · use ?XDEBUG_TRIGGER=1' : 'desligado';
+  $$('.xd-row').forEach((r) => r.classList.toggle('on', s.xdebug)); $$('[data-xdebug]').forEach((x) => x.setAttribute('aria-checked', s.xdebug));
+  $$('.xd-tx').forEach((x) => { x.textContent = s.xdebug ? 'ligado · porta 9003 · use ?XDEBUG_SESSION_START=1' : 'desligado'; });
+  $('cfg_ruim').hidden = !s.config_ilegivel;
   $('c-sites').textContent = s.sites.length; $('www').title = s.www;
-  const sig = JSON.stringify(s.sites) + s.ssl_ready; if (sig !== sitesSig) { sitesSig = sig; renderSites(); if (document.body.dataset.view === 'sites') loadSitesInfo(); }
-  if (s.php !== phpSig) { phpSig = s.php; loadPhpPainel().catch(fail); checarPatchPhp(); }
+  const sig = JSON.stringify([s.sites, s.proxies, s.compartilhado, s.ngrok_ok]) + s.ssl_ready; if (sig !== sitesSig) { sitesSig = sig; renderSites(); if (document.body.dataset.view === 'sites') loadSitesInfo(); }
+  if (s.php !== phpSig) { phpSig = s.php; loadPhpPainel().catch(fail); checarPatchPhp(); if (document.body.dataset.view === 'php') loadPhp().catch(fail); }
+  if (s.node + '|' + s.python !== ferrSig) { ferrSig = s.node + '|' + s.python; loadPhpPainel().catch(fail); checarAtualizacoes(); }
+  if (s.php + '|' + s.apache_ver !== vcSig) { vcSig = s.php + '|' + s.apache_ver; invoke('vc2012_falta').then((f) => { $('vc2012').hidden = !f; }).catch(() => {}); }
   $('ssl').hidden = !s.ssl_ready; if (s.ssl_ready && trusted === null) checkTrust();
 }
 
-async function acao(el, fn) {
-  busy++; el.disabled = true; el.classList.add('pending');
-  try { await fn(); } catch (e) { fail(e); } finally { busy--; el.disabled = false; el.classList.remove('pending'); refresh().catch(fail); }
+// Trava `el` com spinner até `fn` acabar; o texto que `fn` devolver vira aviso de ✓. Erro vai para o fail().
+// aviso: mostra "trabalhando" na hora, e esse mesmo aviso vira o ✓ ou o erro.
+// pausa: segura o refresh, para a linha do serviço não voltar ao estado de antes no meio da ação.
+async function acao(el, fn, { aviso = '', pausa = false } = {}) {
+  const cls = el.matches('.btn, .tile') ? 'loading' : 'pending';
+  if (pausa) busy++;
+  el.disabled = true; el.classList.add(cls);
+  const t = aviso ? toast(aviso, 'busy') : null;
+  try { const r = await fn(); if (typeof r === 'string') { if (t) t.ok(r); else toast(r, 'ok'); } else if (t) t.fechar(); }
+  catch (e) { fail(e, t); }
+  finally { if (pausa) busy--; el.disabled = false; el.classList.remove(cls); refresh().catch(fail); }
+}
+
+// Parar leva também o que foi ligado à mão sem estar marcado (os processos primeiro); iniciar sobe só os marcados,
+// e os processos marcados depois dos serviços. Cada linha muda quando o serviço dela sobe ou para.
+async function iniciarOuPararTudo() {
+  const parar = tudoNoAr(cur);
+  if (parar) await invoke('procs_parar_todos');
+  for (const svc of parar ? SERVICOS.filter((x) => cur[x]).reverse() : cur.iniciar) {
+    $('p-' + svc).textContent = parar ? 'parando…' : 'iniciando…';
+    await invoke(parar ? 'stop' : 'start', { svc });
+    await refresh(true);
+  }
+  if (!parar) await invoke('procs_iniciar_marcados');
 }
 
 document.addEventListener('click', async (ev) => {
   const t = ev.target.closest('button, a'); if (!t) return;
   try {
-    if (t.id === 'xdebug') await acao(t, async () => toast(await invoke('xdebug_toggle'), 'ok'));
-    else if (t.matches('.switch')) { const svc = t.dataset.svc, ligado = t.getAttribute('aria-checked') === 'true'; await acao(t, () => invoke(ligado ? 'stop' : 'start', { svc })); }
-    else if (t.id === 'all') {
-      busy++; t.disabled = true; t.classList.add('loading');
-      try {
-        // Parar leva também o que foi ligado à mão sem estar marcado; iniciar sobe só os marcados
-        const parar = tudoNoAr(cur);
-        for (const svc of parar ? SERVICOS.filter((x) => cur[x]).reverse() : cur.iniciar) await invoke(parar ? 'stop' : 'start', { svc });
-      } catch (e) { fail(e); } finally { busy--; t.disabled = false; t.classList.remove('loading'); refresh().catch(fail); }
+    if (t.matches('[data-xdebug]')) {
+      const ligado = t.getAttribute('aria-checked') === 'true';
+      $$('.xd-tx').forEach((x) => { x.textContent = ligado ? 'desligando…' : 'ligando…'; });
+      await acao(t, () => invoke('xdebug_toggle'), { pausa: true });
     }
-    else if (t.id === 'web') await invoke('open_url', { url: `http://localhost:${cur.http_port}/` });
-    else if (t.id === 'mail') await invoke('open_url', { url: `http://127.0.0.1:${cur.mailpit_web_port}/` });
-    else if (t.id === 'term') await invoke('terminal');
-    else if (t.id === 'www') await invoke('open_www');
-    else if (t.id === 'db' || t.id === 'db2') await invoke('open_db');
-    else if (t.id === 'reload') { t.classList.add('loading'); try { await invoke('reload_sites'); toast('Sites recarregados.', 'ok'); } finally { t.classList.remove('loading'); } }
-    else if (t.id === 'ssl') { await invoke('trust_ca'); await checkTrust(); toast('Certificado instalado. Reabra o navegador.', 'ok'); }
-    else if (t.id === 'hosts') { t.classList.add('loading'); toast('Confirme o pedido de administrador do Windows…', 'info'); try { toast(await invoke('hosts_completar'), 'ok'); } finally { t.classList.remove('loading'); checkHosts(); } }
+    else if (t.matches('.switch')) {
+      const svc = t.dataset.svc, ligado = t.getAttribute('aria-checked') === 'true';
+      $('p-' + svc).textContent = ligado ? 'parando…' : 'iniciando…';
+      await acao(t, () => invoke(ligado ? 'stop' : 'start', { svc }), { pausa: true });
+    }
+    else if (t.id === 'all') await acao(t, iniciarOuPararTudo, { pausa: true });
+    else if (t.id === 'web') await acao(t, () => invoke('open_url', { url: `http://localhost:${cur.http_port}/` }));
+    else if (t.id === 'mail') await acao(t, () => invoke('open_url', { url: `http://127.0.0.1:${cur.mailpit_web_port}/` }));
+    else if (t.id === 'term') await acao(t, () => invoke('terminal'));
+    else if (t.id === 'www') await acao(t, () => invoke('open_www'));
+    else if (t.id === 'db' || t.id === 'db2') await acao(t, () => invoke('open_db'));
+    else if (t.id === 'adminer') await acao(t, () => invoke('adminer_abrir'));
+    else if (t.id === 'reload') await acao(t, async () => { await invoke('reload_sites'); return 'Sites recarregados.'; });
+    else if (t.id === 'ssl') { await acao(t, async () => { await invoke('trust_ca'); return 'Certificado instalado. Reabra o navegador.'; }); checkTrust(); }
+    else if (t.id === 'hosts') { await acao(t, () => invoke('hosts_completar'), { aviso: 'Confirme o pedido de administrador do Windows…' }); checkHosts(); }
+    else if (t.id === 'cfg_ruim_bt') go('ajustes');
+    else if (t.dataset.baixarVersao) await baixarVersao(t, t.dataset.baixarVersao);
+    else if (t.dataset.atualizar) {
+      await acao(t, async () => { const r = await invoke('atualizar', { qual: t.dataset.atualizar }); loadPhpPainel().catch(fail); return r; }, { aviso: 'Atualizando… pode levar alguns minutos.' });
+      checarAtualizacoes();
+    }
+    else if (t.id === 'diag_bt') await acao(t, async () => {
+      const l = await invoke('diagnostico'), ruins = l.filter((i) => !i.ok).length;
+      $('diag').innerHTML = l.map((i) => `<div class="row-i${i.ok ? ' on' : ''}"><div class="ico-tile"${i.ok ? '' : ' style="background:var(--warn-tint);color:var(--warn)"'}>${ic(i.ok ? 'check' : 'alert')}</div>` +
+        `<div class="grow"><b>${esc(i.titulo)}</b><small style="white-space:pre-line">${esc(i.detalhe)}</small></div></div>`).join('');
+      $('diag').hidden = false;
+      return ruins ? `${ruins} ponto(s) para arrumar: veja a lista abaixo dos atalhos.` : 'Tudo certo no ambiente.';
+    });
+    else if (t.id === 'proxy_novo') {
+      const v = await pedirTexto((f) => { f.classList.add('solto'); $('sites').before(f); }, { rotulo: 'Nome e porta do servidor de desenvolvimento (ex.: app:5173)', botao: 'Criar' });
+      if (!v) return;
+      const m = /^([a-z0-9-]+)\s*:\s*(\d{1,5})$/i.exec(v);
+      if (!m || +m[2] < 1 || +m[2] > 65535) return toast('Escreva o nome e a porta separados por dois-pontos, como app:5173.', 'err');
+      await acao(t, () => invoke('proxy_salvar', { nome: m[1], porta: +m[2] }));
+    }
+    else if (t.dataset.proxyRm) {
+      const nome = t.dataset.proxyRm;
+      const sim = await pedirConfirmacao((f) => t.closest('.site').after(f), { rotulo: `Remover o proxy ${nome}? O servidor de desenvolvimento continua rodando.`, botao: 'Remover', perigo: true });
+      if (sim) await acao(t, () => invoke('proxy_remover', { nome }));
+    }
+    else if (t.dataset.share) {
+      const site = t.dataset.share;
+      await acao(t, async () => {
+        const url = await invoke('compartilhar', { site });
+        navigator.clipboard.writeText(url).catch(() => {});
+        return `${site} está na internet. O link foi copiado.`;
+      }, { aviso: 'Abrindo o link público…' });
+    }
+    else if (t.dataset.sitePhp) {
+      const nome = t.dataset.sitePhp, x = cur.sites.find((s) => s.name === nome); if (!x) return;
+      const v = await invoke('versoes');
+      const versao = await pedirTexto((f) => t.closest('.site').after(f), { rotulo: `PHP de ${nome}`, valor: x.php, botao: 'Usar', opcoes: [['', `O ativo (${cur.php})`], ...v.php.map((p) => [p, p])] });
+      if (versao === null || versao === x.php) return;
+      await acao(t, () => invoke('site_php', { nome, versao }), { aviso: 'Trocando o PHP do site…' });
+      loadSitesInfo();
+    }
+    else if (t.id === 'share_copiar') { await navigator.clipboard.writeText(cur.compartilhado[1]); toast('Link copiado.', 'ok'); }
+    else if (t.id === 'share_parar') await acao(t, () => invoke('compartilhar_parar'));
     else if (t.dataset.act === 'log') { logAtual = 'site:' + t.dataset.name; logAnterior = false; go('logs'); }
-    else if (t.dataset.act === 'preparar') { t.disabled = true; t.classList.add('loading'); toast('Preparando… pode levar alguns minutos.', 'info'); try { toast(await invoke('project_preparar', { name: t.dataset.name }), 'ok'); } finally { loadSitesInfo(); } }
-    else if (t.dataset.act) await invoke('site_open', { name: t.dataset.name, what: t.dataset.act });
+    else if (t.dataset.act === 'preparar') { await acao(t, () => invoke('project_preparar', { name: t.dataset.name }), { aviso: 'Preparando… pode levar alguns minutos.' }); loadSitesInfo(); }
+    else if (t.dataset.act) await acao(t, () => invoke('site_open', { name: t.dataset.name, what: t.dataset.act }));
     else if (t.dataset.url) { ev.preventDefault(); await invoke('open_url', { url: t.dataset.url }); }
   } catch (e) { fail(e); }
 });
@@ -625,20 +759,34 @@ function tagsDoSite(x) {
   const i = sitesInfo[x.name]; if (!i) return '';
   const t = [];
   if (i.tipo) t.push(`<span class="tag">${esc(i.tipo)}</span>`);
-  if (i.php_pede) t.push(i.php_ok === false ? `<span class="tag warn" title="O PHP ativo é ${esc(cur.php)}. Troque a versão no Painel.">pede PHP ${esc(i.php_pede)}</span>` : `<span class="tag">PHP ${esc(i.php_pede)}</span>`);
+  if (i.php_pede) t.push(i.php_ok === false ? `<span class="tag warn" title="O site roda no PHP ${esc(x.php || cur.php)}. Troque no botão PHP do site.">pede PHP ${esc(i.php_pede)}</span>` : `<span class="tag">PHP ${esc(i.php_pede)}</span>`);
   return t.length ? `<div class="tags">${t.join('')}</div>` : '';
 }
 function renderSites(forcar) {
   if (!cur) return;
   const q = $('q').value.trim().toLowerCase();
   const l = cur.sites.filter((s) => !q || s.name.toLowerCase().includes(q) || s.root.toLowerCase().includes(q));
-  $('sites').innerHTML = l.length ? l.map((x) => `<div class="site"><div class="avatar">${esc(x.name[0])}</div><div class="grow"><a class="s-name" href="#" data-url="${esc(x.url)}">${esc(x.name)}</a><span class="s-path" title="${esc(x.root)}">${esc(x.root)}</span>${tagsDoSite(x)}</div>` +
-    `<div class="s-acts">${(sitesInfo[x.name] || {}).preparar ? `<button class="btn small" data-act="preparar" data-name="${esc(x.name)}" title="Instala as dependências e, em projeto Laravel sem .env, cria o .env e o banco">Preparar</button>` : ''}` +
+  const sh = cur.compartilhado;
+  $('share_bn').hidden = !sh;
+  if (sh) $('share_tx').innerHTML = `<b>${esc(sh[0])}</b> está na internet em <a data-url="${esc(sh[1])}">${esc(sh[1])}</a>. Qualquer pessoa com o link abre. <a id="share_copiar">Copiar link</a> · <a id="share_parar">Desligar</a>`;
+  // PHP do site: em projeto PHP, ou quando já tem um escolhido; mostra a versão que roda o site
+  const botaoPhp = (x) => {
+    if (!x.php && !/^(Laravel|WordPress|Symfony|PHP)/.test((sitesInfo[x.name] || {}).tipo || '')) return '';
+    const p = x.php || cur.php, curta = (p.match(/\d+\.\d+(\.\d+)?/) || [p])[0];
+    return `<button class="btn small" data-site-php="${esc(x.name)}" title="${x.php ? `PHP deste site: ${esc(x.php)}` : `Usa o PHP ativo (${esc(cur.php)})`}. Clique para escolher outro só para ele.">PHP ${esc(curta)}</button>`;
+  };
+  const botaoShare = (nome) => cur.ngrok_ok ? `<button class="btn icon" data-share="${esc(nome)}" title="Compartilhar na internet (ngrok)" aria-label="Compartilhar ${esc(nome)} na internet">${ic('globe')}</button>` : '';
+  const lp = cur.proxies.filter((p) => !q || p.name.includes(q) || String(p.porta).includes(q));
+  const linhaProxy = (p) => `<div class="site"><div class="avatar">${esc(p.name[0])}</div><div class="grow"><a class="s-name" href="#" data-url="${esc(p.url)}">${esc(p.name)}</a><span class="s-path">repassa para localhost:${p.porta}</span><div class="tags"><span class="tag">proxy</span></div></div>` +
+    `<div class="s-acts">${botaoShare(p.name)}${cur.ssl_ready ? `<button class="btn icon" data-url="${esc(p.url_ssl)}" title="Abrir com HTTPS" aria-label="Abrir ${esc(p.name)} com HTTPS">${ic('lock')}</button>` : ''}` +
+    `<button class="btn icon" data-proxy-rm="${esc(p.name)}" title="Remover o proxy" aria-label="Remover o proxy ${esc(p.name)}">${ic('trash')}</button></div></div>`;
+  $('sites').innerHTML = l.length || lp.length ? l.map((x) => `<div class="site"><div class="avatar">${esc(x.name[0])}</div><div class="grow"><a class="s-name" href="#" data-url="${esc(x.url)}">${esc(x.name)}</a><span class="s-path" title="${esc(x.root)}">${esc(x.root)}</span>${tagsDoSite(x)}</div>` +
+    `<div class="s-acts">${botaoPhp(x)}${(sitesInfo[x.name] || {}).preparar ? `<button class="btn small" data-act="preparar" data-name="${esc(x.name)}" title="Instala as dependências e, em projeto Laravel sem .env, cria o .env e o banco">Preparar</button>` : ''}` +
     `${(sitesInfo[x.name] || {}).laravel_log ? `<button class="btn icon" data-act="log" data-name="${esc(x.name)}" title="Log do Laravel" aria-label="Log do Laravel de ${esc(x.name)}">${ic('log')}</button>` : ''}` +
-    `${cur.ssl_ready ? `<button class="btn icon" data-url="${esc(x.url_ssl)}" title="Abrir com HTTPS" aria-label="Abrir ${esc(x.name)} com HTTPS">${ic('lock')}</button>` : ''}` +
+    `${botaoShare(x.name)}${cur.ssl_ready ? `<button class="btn icon" data-url="${esc(x.url_ssl)}" title="Abrir com HTTPS" aria-label="Abrir ${esc(x.name)} com HTTPS">${ic('lock')}</button>` : ''}` +
     `<button class="btn icon" data-act="folder" data-name="${esc(x.name)}" title="Abrir pasta" aria-label="Abrir pasta de ${esc(x.name)}">${ic('folder')}</button>` +
     `<button class="btn icon" data-act="terminal" data-name="${esc(x.name)}" title="Terminal na pasta do projeto" aria-label="Terminal em ${esc(x.name)}">${ic('term')}</button>` +
-    `<button class="btn icon" data-act="code" data-name="${esc(x.name)}" title="Abrir no VS Code" aria-label="Abrir ${esc(x.name)} no VS Code">${ic('code')}</button></div></div>`).join('')
+    `<button class="btn icon" data-act="code" data-name="${esc(x.name)}" title="Abrir no VS Code" aria-label="Abrir ${esc(x.name)} no VS Code">${ic('code')}</button></div></div>`).join('') + lp.map(linhaProxy).join('')
     : `<div class="empty">${ic('search')}<div>${q ? 'Nenhum site com esse filtro.' : `Nenhum site ainda. Crie uma pasta em ${esc(cur.www)} ou use “Novo projeto”.`}</div></div>`;
 }
 $('q').addEventListener('input', () => renderSites());
@@ -653,15 +801,16 @@ async function loadComps() {
 }
 $('comps').addEventListener('click', async (ev) => {
   const b = ev.target.closest('.inst'); if (!b) return;
-  $$('.inst').forEach((x) => (x.disabled = true)); b.classList.add('loading');
-  toast('Baixando e instalando… pode levar alguns minutos.', 'info');
-  try { toast(await invoke('install_component', { id: b.dataset.id }), 'ok'); } catch (e) { fail(e); } finally { loadComps().catch(fail); }
+  $$('.inst').forEach((x) => (x.disabled = true)); // um download por vez
+  await acao(b, () => invoke('install_component', { id: b.dataset.id }), { aviso: 'Baixando e instalando… pode levar alguns minutos.' });
+  loadComps().catch(fail);
 });
 
 /* ---------- processos ---------- */
 async function loadProcs() {
   const list = await invoke('procs_list'); $('c-procs').textContent = list.length;
   $('procs').innerHTML = list.length ? list.map((p) => `<div class="row-i ${p.running ? 'on' : ''}"><div class="ico-tile">${ic('activity')}<i class="st"></i></div><div class="grow"><b>${esc(p.name)}</b><small title="${esc(p.cwd)}">${esc(p.cmd)} — ${esc(p.cwd)}</small></div>` +
+    `<label class="check" title="Sobe com “Iniciar tudo”, depois dos serviços"><input type="checkbox" data-pauto data-id="${p.id}" ${p.autorun ? 'checked' : ''}> Iniciar tudo</label>` +
     `<button class="btn small ${p.running ? 'danger' : ''}" data-pact="${p.running ? 'stop' : 'start'}" data-id="${p.id}">${ic(p.running ? 'stop' : 'play', 'sm')}${p.running ? 'Parar' : 'Iniciar'}</button>` +
     `<button class="btn icon" data-pact="log" data-id="${p.id}" title="Ver log" aria-label="Ver log">${ic('log')}</button><button class="btn icon" data-pact="del" data-id="${p.id}" title="Excluir" aria-label="Excluir">${ic('trash')}</button></div>`).join('')
     : `<div class="empty">${ic('activity')}<div>Nenhum processo ainda. Cadastre um abaixo (ex.: php artisan serve).</div></div>`;
@@ -669,18 +818,31 @@ async function loadProcs() {
 }
 $('procs').addEventListener('click', async (ev) => {
   const b = ev.target.closest('[data-pact]'); if (!b) return;
-  const id = b.dataset.id, a = b.dataset.pact; b.disabled = true;
-  try {
+  const id = b.dataset.id, a = b.dataset.pact;
+  if (a === 'log') {
+    try { const o = $('plogout'); o.hidden = false; o.textContent = await invoke('proc_log', { id }); o.scrollTop = o.scrollHeight; } catch (e) { fail(e); }
+    return;
+  }
+  if (a === 'del' && !(await pedirConfirmacao((f) => b.closest('.row-i').after(f), { rotulo: 'Excluir este processo da lista? Se estiver rodando, ele para.', botao: 'Excluir', perigo: true }))) return;
+  await acao(b, async () => {
     if (a === 'start') await invoke('proc_start', { id });
     else if (a === 'stop') await invoke('proc_stop', { id });
-    else if (a === 'del') { if (confirm('Excluir este processo da lista? (se estiver rodando, ele é parado)')) await invoke('proc_delete', { id }); }
-    else if (a === 'log') { const o = $('plogout'); o.hidden = false; o.textContent = await invoke('proc_log', { id }); o.scrollTop = o.scrollHeight; }
-  } catch (e) { fail(e); } finally { loadProcs().catch(fail); }
+    else { await invoke('proc_delete', { id }); return 'Processo excluído.'; }
+  });
+  loadProcs().catch(fail);
+});
+$('procs').addEventListener('change', async (ev) => {
+  const c = ev.target.closest('[data-pauto]'); if (!c) return;
+  try { await invoke('proc_autorun', { id: c.dataset.id, on: c.checked }); } catch (e) { c.checked = !c.checked; fail(e); }
 });
 $('newproc').addEventListener('submit', async (ev) => {
   ev.preventDefault();
-  try { await invoke('proc_save', { name: $('pr_name').value, cmd: $('pr_cmd').value, cwd: $('pr_cwd').value }); ['pr_name', 'pr_cmd', 'pr_cwd'].forEach((i) => ($(i).value = '')); toast('Processo adicionado.', 'ok'); }
-  catch (e) { fail(e); } finally { loadProcs().catch(fail); }
+  await acao($('pr_add'), async () => {
+    await invoke('proc_save', { name: $('pr_name').value, cmd: $('pr_cmd').value, cwd: $('pr_cwd').value, autorun: $('pr_auto').checked });
+    ['pr_name', 'pr_cmd', 'pr_cwd'].forEach((i) => ($(i).value = '')); $('pr_auto').checked = false;
+    return 'Processo adicionado.';
+  });
+  loadProcs().catch(fail);
 });
 
 /* ---------- bancos ---------- */
@@ -694,27 +856,33 @@ async function loadDbs() {
   } catch (e) { $('dbs').innerHTML = `<div class="empty">${ic('db')}<div>${esc(e)}</div></div>`; }
   loadBackups().catch(fail);
 }
+// A linha embaixo fica para o progresso (a importação escreve a porcentagem nela); o resultado vai no aviso.
 async function dbAct(btn, cmd, args) {
-  btn.disabled = true; btn.classList.add('loading'); $('dbmsg').textContent = 'Trabalhando… (bancos grandes podem levar alguns minutos)';
-  try { const r = await invoke(cmd, args); $('dbmsg').textContent = r; toast(r, 'ok'); } catch (e) { $('dbmsg').textContent = ''; fail(e); }
-  finally { btn.disabled = false; btn.classList.remove('loading'); loadDbs(); }
+  $('dbmsg').textContent = 'Trabalhando… (bancos grandes podem levar alguns minutos)';
+  await acao(btn, () => invoke(cmd, args));
+  $('dbmsg').textContent = ''; loadDbs();
 }
 // Pede um texto ali mesmo, em `lugar`. Responde com o que foi digitado, ou null se cancelar.
-function pedirTexto(lugar, { rotulo, valor = '', botao, perigo = false }) {
+// campo = false: só a pergunta e o botão (confirmação); responde true ou null.
+// opcoes: [[valor, texto, desabilitada], ...] troca o campo de texto por uma lista
+function pedirTexto(lugar, { rotulo, valor = '', botao, perigo = false, campo = true, opcoes = null }) {
   $$('.pedir').forEach((x) => x.dispatchEvent(new Event('cancelar')));
   return new Promise((responde) => {
-    const f = document.createElement('form'); f.className = 'pedir'; f.autocomplete = 'off';
-    f.innerHTML = `<label></label><input class="field" spellcheck="false"><button class="btn small ${perigo ? 'danger' : 'primary'}"></button><button type="button" class="btn small">Cancelar</button>`;
-    const inp = f.querySelector('input'), [ok, nao] = f.querySelectorAll('button');
-    f.querySelector('label').textContent = rotulo; inp.value = valor; inp.setAttribute('aria-label', rotulo); ok.textContent = botao; nao.textContent = 'Cancelar';
+    const f = document.createElement('form'); f.className = 'pedir' + (campo ? '' : ' so-texto'); f.autocomplete = 'off';
+    const entrada = opcoes ? `<select class="field">${opcoes.map(([v, t, off]) => `<option value="${esc(v)}"${off ? ' disabled' : ''}>${esc(t)}</option>`).join('')}</select>` : campo ? '<input class="field" spellcheck="false">' : '';
+    f.innerHTML = `<label></label>${entrada}<button class="btn small ${perigo ? 'danger' : 'primary'}"></button><button type="button" class="btn small">Cancelar</button>`;
+    const inp = f.querySelector('input, select'), [ok, nao] = f.querySelectorAll('button');
+    f.querySelector('label').textContent = rotulo; ok.textContent = botao;
+    if (inp) { inp.value = valor; inp.setAttribute('aria-label', rotulo); }
     const fim = (v) => { f.remove(); responde(v); };
-    f.addEventListener('submit', (e) => { e.preventDefault(); fim(inp.value.trim()); });
+    f.addEventListener('submit', (e) => { e.preventDefault(); fim(inp ? inp.value.trim() : true); });
     f.addEventListener('cancelar', () => fim(null));
     nao.onclick = () => fim(null);
-    inp.addEventListener('keydown', (e) => { if (e.key === 'Escape') fim(null); });
-    lugar(f); inp.focus(); inp.select();
+    f.addEventListener('keydown', (e) => { if (e.key === 'Escape') fim(null); });
+    lugar(f); if (inp) { inp.focus(); inp.select?.(); } else ok.focus();
   });
 }
+const pedirConfirmacao = (lugar, o) => pedirTexto(lugar, { ...o, campo: false });
 $('dbs').addEventListener('click', async (ev) => {
   const b = ev.target.closest('[data-db]'); if (!b) return;
   const db = b.dataset.name, row = b.closest('.row-i'), abaixo = (f) => row.after(f);
@@ -769,7 +937,7 @@ async function loadLog(auto = false) {
   logTexto = t; desenhaLog(!auto);
 }
 async function botoesDoLog() {
-  $('log_prev').hidden = !(['mysql', 'redis', 'mailpit'].includes(logAtual) || logAtual.startsWith('proc:')); // só esses recomeçam o arquivo a cada início
+  $('log_prev').hidden = !(['mysql', 'postgres', 'redis', 'memcached', 'mailpit'].includes(logAtual) || logAtual.startsWith('proc:')); // só esses recomeçam o arquivo a cada início
   $('log_prev_tx').textContent = logAnterior ? 'Execução atual' : 'Execução anterior';
   $('log_limpar').hidden = logAnterior;
   const tipo = TIPO_CONSULTA[logAtual]; $('log_reg').hidden = !tipo; if (!tipo) return;
@@ -789,7 +957,7 @@ $('log_q').addEventListener('input', () => desenhaLog(true));
 $('log_prev').onclick = () => { logAnterior = !logAnterior; botoesDoLog(); loadLog(); };
 $('log_go').onclick = () => loadLog();
 $('log_limpar').onclick = async () => {
-  if (!confirm('Limpar este log? O que está nele agora será apagado.')) return;
+  if (!(await pedirConfirmacao((f) => { f.classList.add('solto'); $('logout').before(f); }, { rotulo: 'Limpar este log? O que está nele agora será apagado.', botao: 'Limpar', perigo: true }))) return;
   try { await invoke('log_limpar', { name: logAtual }); toast('Log limpo.', 'ok'); } catch (e) { fail(e); }
   loadLog();
 };
@@ -814,7 +982,9 @@ const SVC_PORTAS = [
   ['apache', 'Apache', ['http_port', 'https_port'], 'HTTPS'],
   ['nginx', 'Nginx', ['nginx_http_port', 'nginx_https_port'], 'HTTPS'],
   ['mysql', 'MariaDB', ['mysql_port']],
+  ['postgres', 'PostgreSQL', ['postgres_port']],
   ['redis', 'Redis', ['redis_port']],
+  ['memcached', 'Memcached', ['memcached_port']],
   ['mailpit', 'Mailpit', ['mailpit_smtp_port', 'mailpit_web_port'], 'Web'],
 ];
 const campoPorta = (p, rotulo) => `<input class="field" id="p_${p}" type="number" min="1" max="65535" inputmode="numeric" aria-label="${rotulo}">`;
@@ -822,57 +992,100 @@ $('svcs').innerHTML = '<span class="cab">Sobe no Iniciar</span><span class="cab"
   SVC_PORTAS.map(([id, nome, [p1, p2], rot]) => `<label class="check"><input type="checkbox" id="sv_${id}"> ${nome}</label>` +
     `<select class="field" id="ip_${id}" aria-label="Endereço do ${nome}"><option value="127.0.0.1">127.0.0.1 · só este PC</option><option value="0.0.0.0">0.0.0.0 · rede local</option></select>` +
     campoPorta(p1, `Porta do ${nome}`) + (p2 ? `<span>${rot}</span>${campoPorta(p2, `Porta ${rot} do ${nome}`)}` : '<span></span><span></span>')).join('');
-async function loadPrefs() {
+// Retrato dos Ajustes como estão no config.json (null = ainda não carregou). Diferente do que está na tela = não salvo.
+// O PHP fica de fora: ele troca na hora, no Painel e na tela PHP.
+let ajustesSalvos = null;
+function lerAjustes() {
+  const cfg = {
+    www: $('p_www').value.trim(), bin: $('p_bin').value.trim(), backups: $('p_backups').value.trim(), apache: $('p_apache').value, nginx: $('p_nginx').value, mysql: $('p_mysql').value,
+    domain: $('p_domain').value.trim(), ssl: $('p_ssl').checked, auto_start: $('p_auto').checked, env_auto: $('p_envauto').checked, backup_auto: $('p_bauto').checked, terminal: $('p_terminal').value,
+    iniciar: SVC_PORTAS.filter(([id]) => $('sv_' + id).checked).map(([id]) => id),
+    escuta: Object.fromEntries(SVC_PORTAS.map(([id]) => [id, $('ip_' + id).value])),
+  };
+  SVC_PORTAS.forEach(([, , portas]) => portas.forEach((p) => { cfg[p] = +$('p_' + p).value; }));
+  return cfg;
+}
+const ajustesSujos = () => ajustesSalvos !== null && JSON.stringify(lerAjustes()) !== ajustesSalvos;
+function marcarSujo() { const s = ajustesSujos(); $('pmsg').textContent = s ? 'Alterações não salvas' : ''; $('aj_dot').hidden = !s; }
+['input', 'change'].forEach((t) => $('v-ajustes').addEventListener(t, marcarSujo));
+// forcar = false: com alteração não salva, a tela fica como está (voltar para Ajustes não apaga o que foi digitado)
+async function loadPrefs(forcar = false) {
+  if (!forcar && ajustesSujos()) return;
   const [c, v, terms] = await Promise.all([invoke('get_config'), invoke('versoes'), invoke('terminais')]);
   $('p_terminal').innerHTML = terms.map(([id, nome]) => `<option value="${esc(id)}">${esc(nome)}</option>`).join('');
   $('p_terminal').value = terms.some(([id]) => id === c.terminal) ? c.terminal : 'cmd'; // o escolhido saiu do PC: abre o cmd
   $('p_www').value = c.www; $('p_bin').value = c.bin; $('p_backups').value = c.backups;
-  opcoesDeVersao('p_apache', v.apache, c.apache); opcoesDeVersao('p_nginx', v.nginx, c.nginx); opcoesDeVersao('p_php', v.php, c.php); opcoesDeVersao('p_mysql', v.mysql, c.mysql);
+  opcoesDeVersao('p_apache', v.apache, c.apache); opcoesDeVersao('p_nginx', v.nginx, c.nginx); opcoesDeVersao('p_mysql', v.mysql, c.mysql);
   for (const [id, , portas] of SVC_PORTAS) {
     $('sv_' + id).checked = (c.iniciar || []).includes(id);
     $('ip_' + id).value = c.escuta[id] || '127.0.0.1';
     portas.forEach((p) => { $('p_' + p).value = c[p]; });
   }
   $('p_domain').value = c.domain; $('p_ssl').checked = c.ssl; $('p_auto').checked = c.auto_start; $('p_envauto').checked = c.env_auto; $('p_bauto').checked = c.backup_auto;
+  ajustesSalvos = JSON.stringify(lerAjustes()); marcarSujo();
   $('p_win').checked = await invoke('get_autostart');
 }
-$('path_recarregar').onclick = async (e) => {
-  const b = e.currentTarget; b.disabled = true; b.classList.add('loading');
-  try { toast(await invoke('path_recarregar'), 'ok'); } catch (err) { fail(err); } finally { b.disabled = false; b.classList.remove('loading'); }
-};
+$('path_recarregar').onclick = (e) => acao(e.currentTarget, () => invoke('path_recarregar'));
+// Um clique: conta o que sai, pede confirmação ali mesmo e só então apaga (a lista é refeita na hora de apagar).
+async function limparTemporarios() {
+  const b = $('limpar_tmp');
+  let r = null;
+  await acao(b, async () => { r = await invoke('limpeza_previa'); if (!r.arquivos) return 'Já estava tudo limpo.'; });
+  if (!r || !r.arquivos) return;
+  const sim = await pedirConfirmacao((f) => { f.classList.add('solto'); b.closest('.form-grid').after(f); },
+    { rotulo: `Limpar ${r.arquivos} arquivo(s), ${r.tamanho}? Saem logs, sessões do PHP e o cache dos projetos: quem estiver logado num site precisa entrar de novo.`, botao: 'Limpar', perigo: true });
+  if (sim) await acao(b, () => invoke('limpeza_executar'));
+}
+$('limpar_tmp').onclick = limparTemporarios;
 $('p_win').addEventListener('change', async () => {
   try { await invoke('set_autostart', { on: $('p_win').checked }); toast($('p_win').checked ? 'O Elefante vai abrir com o Windows.' : 'O Elefante não abre mais com o Windows.', 'ok'); }
   catch (e) { fail(e); $('p_win').checked = !$('p_win').checked; }
 });
-$('saveprefs').addEventListener('click', async () => {
-  $('pmsg').textContent = '';
-  const cfg = {
-    www: $('p_www').value.trim(), bin: $('p_bin').value.trim(), backups: $('p_backups').value.trim(), apache: $('p_apache').value, nginx: $('p_nginx').value, php: $('p_php').value, mysql: $('p_mysql').value,
-    domain: $('p_domain').value.trim(), ssl: $('p_ssl').checked, auto_start: $('p_auto').checked, env_auto: $('p_envauto').checked, backup_auto: $('p_bauto').checked, terminal: $('p_terminal').value,
-    iniciar: SVC_PORTAS.filter(([id]) => $('sv_' + id).checked).map(([id]) => id),
-    escuta: Object.fromEntries(SVC_PORTAS.map(([id]) => [id, $('ip_' + id).value])),
-  };
-  SVC_PORTAS.forEach(([, , portas]) => portas.forEach((p) => { cfg[p] = +$('p_' + p).value; }));
+$('saveprefs').addEventListener('click', (e) => {
+  const cfg = lerAjustes();
   // fora de 1 a 65535 nem chega ao Elefante como porta: avisa aqui, com o que fazer
   if (SVC_PORTAS.some(([, , portas]) => portas.some((p) => !Number.isInteger(cfg[p]) || cfg[p] < 1 || cfg[p] > 65535))) return toast('As portas vão de 1 a 65535. Confira as de Serviços e portas e salve de novo.', 'err');
-  try {
-    await invoke('save_config', { cfg });
-    toast('Salvo. Pare e inicie os serviços pra valer.', 'ok');
-  } catch (e) { fail(e); }
+  acao(e.currentTarget, async () => {
+    await invoke('save_config', { cfg: { ...cfg, php: cur.php } }); // o PHP ativo continua o que está (ele troca na hora, fora daqui)
+    ajustesSalvos = JSON.stringify(cfg); marcarSujo();
+    return 'Salvo. Pare e inicie os serviços pra valer.';
+  });
 });
 
 /* ---------- PHP ---------- */
+// os dois seletores do PHP ativo: o do Painel e o da tela PHP
 async function loadPhpPainel() {
   if (!cur) return;
-  opcoesDeVersao('php_ver', (await invoke('versoes')).php, cur.php);
+  const v = await invoke('versoes');
+  $$('.php-ver').forEach((s) => opcoesDeVersao(s.id, v.php, cur.php));
+  for (const q of ['node', 'python']) { opcoesDeVersao(q + '_ver', v[q], cur[q]); $(q + '_ver').hidden = !v[q].length; }
 }
-$('php_ver').addEventListener('change', (e) => {
-  const sel = e.target;
+['node', 'python'].forEach((q) => $(q + '_ver').addEventListener('change', () => {
+  const sel = $(q + '_ver');
   acao(sel, async () => {
-    try { await invoke('php_trocar', { versao: sel.value }); toast(`Agora o PHP ativo é ${sel.value}.`, 'ok'); }
-    catch (err) { sel.value = cur.php; throw err; }
+    try { return await invoke('ferramenta_trocar', { qual: q, versao: sel.value }); }
+    catch (err) { sel.value = cur[q]; throw err; }
   });
-});
+}));
+// Lista oficial de versões, escolha na linha (abaixo do Node ou do Python no Painel) e download.
+async function baixarVersao(b, qual) {
+  let l = null;
+  await acao(b, async () => { l = await invoke('versoes_disponiveis', { qual }); });
+  if (!l) return;
+  const livre = l.find((v) => !v.instalada);
+  if (!livre) return toast('As versões da lista já estão instaladas. Escolha uma no seletor ao lado.', 'info');
+  const pasta = await pedirTexto((f) => b.closest('.row-i').after(f), {
+    rotulo: `Baixar o ${qual === 'node' ? 'Node.js' : 'Python'}`, botao: 'Baixar', valor: livre.pasta,
+    opcoes: l.map((v) => [v.pasta, v.rotulo + (v.instalada ? ' · instalada' : ''), v.instalada]),
+  });
+  if (pasta) await acao(b, async () => { const r = await invoke('versao_instalar', { qual, pasta }); loadPhpPainel().catch(fail); return r; }, { aviso: 'Baixando… pode levar alguns minutos.' });
+}
+$$('.php-ver').forEach((sel) => sel.addEventListener('change', () => {
+  acao(sel, async () => {
+    try { await invoke('php_trocar', { versao: sel.value }); return `Agora o PHP ativo é ${sel.value}.`; }
+    catch (err) { sel.value = cur.php; throw err; }
+  }, { pausa: true });
+}));
 const LIMITES_PHP = ['memory_limit', 'upload_max_filesize', 'post_max_size', 'max_execution_time'];
 async function loadPhp() {
   const p = await invoke('php_config');
@@ -882,26 +1095,27 @@ async function loadPhp() {
   $('php_aplicar').disabled = !p.tem_ini;
 }
 $('php_aplicar').onclick = async (e) => {
-  const b = e.currentTarget; b.disabled = true; b.classList.add('loading');
   const ligadas = $$('[data-ext]').filter((x) => x.checked).map((x) => x.dataset.ext);
   const limites = Object.fromEntries(LIMITES_PHP.map((k) => [k, $('l_' + k).value.trim()]).filter(([, v]) => v));
-  try { toast(await invoke('php_aplicar', { ligadas, limites }), 'ok'); } catch (err) { fail(err); }
-  finally { b.classList.remove('loading'); loadPhp().catch(fail); refresh().catch(fail); }
+  await acao(e.currentTarget, () => invoke('php_aplicar', { ligadas, limites }));
+  loadPhp().catch(fail);
 };
-$('php_lista').onclick = async (e) => {
-  const b = e.currentTarget; b.disabled = true; b.classList.add('loading');
-  try {
+$('php_lista').onclick = (e) => {
+  const b = e.currentTarget;
+  acao(b, async () => {
     const l = await invoke('php_disponiveis');
     $('php_disp').innerHTML = l.map((p) => `<option value="${esc(p.pasta)}" ${p.instalada ? 'disabled' : ''}>${esc(p.versao)} ${p.ts ? 'TS' : 'NTS'} ·${esc(p.tamanho)}${p.instalada ? ' · instalada' : ''}</option>`).join('');
     const livre = l.find((p) => !p.instalada); if (livre) $('php_disp').value = livre.pasta;
     $('php_disp').hidden = false; $('php_baixar').hidden = false; b.hidden = true;
-  } catch (err) { fail(err); } finally { b.disabled = false; b.classList.remove('loading'); }
+  });
 };
-$('php_baixar').onclick = async (e) => {
+$('php_baixar').onclick = (e) => {
   const b = e.currentTarget, pasta = $('php_disp').value; if (!pasta) return;
-  b.disabled = true; b.classList.add('loading'); toast('Baixando… pode levar alguns minutos.', 'info');
-  try { toast(await invoke('php_instalar', { pasta }), 'ok'); $('php_lista').hidden = false; $('php_disp').hidden = true; b.hidden = true; loadPrefs().catch(fail); loadPhpPainel().catch(fail); }
-  catch (err) { fail(err); } finally { b.disabled = false; b.classList.remove('loading'); }
+  acao(b, async () => {
+    const r = await invoke('php_instalar', { pasta });
+    $('php_lista').hidden = false; $('php_disp').hidden = true; b.hidden = true; loadPrefs().catch(fail); loadPhpPainel().catch(fail);
+    return r;
+  }, { aviso: 'Baixando… pode levar alguns minutos.' });
 };
 
 /* ---------- bloqueio de rede (Firewall) ---------- */
@@ -953,11 +1167,12 @@ $('fwnew').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   const b = $('fw_go'), exe = $('fw_exe').value.trim(), d = $$('#fw_dir .chip').find((c) => c.getAttribute('aria-pressed') === 'true').dataset.dir;
   if (!exe) return toast('Escolha uma versão ou informe o caminho do .exe.', 'err');
-  b.disabled = true; b.classList.add('loading'); toast('Confirme o pedido de administrador do Windows…', 'info');
-  try {
-    toast(fwEdit ? await invoke('fw_editar', { id: fwEdit, exe, dir: d }) : await invoke('fw_criar', { exe, dirs: d === 'both' ? ['in', 'out'] : [d] }), 'ok');
+  await acao(b, async () => {
+    const r = fwEdit ? await invoke('fw_editar', { id: fwEdit, exe, dir: d }) : await invoke('fw_criar', { exe, dirs: d === 'both' ? ['in', 'out'] : [d] });
     fwModo(null);
-  } catch (e) { fail(e); } finally { b.disabled = false; b.classList.remove('loading'); loadFwList(); }
+    return r;
+  }, { aviso: 'Confirme o pedido de administrador do Windows…' });
+  loadFwList();
 });
 async function loadFwList() {
   const box = $('fwlist');
@@ -978,10 +1193,13 @@ $('fwlist').addEventListener('click', async (ev) => {
   const b = ev.target.closest('[data-fw]'); if (!b) return;
   const r = fwRegras.find((x) => x.id === b.dataset.id); if (!r) return;
   if (b.dataset.fw === 'editar') return fwModo(r);
-  if (b.dataset.fw === 'del' && !confirm(`Remover o bloqueio de ${SENTIDO[r.dir].toLowerCase()} de\n${r.exe}?`)) return;
-  b.disabled = true;
-  try { toast(b.dataset.fw === 'del' ? await invoke('fw_remover', { id: r.id }) : await invoke('fw_ligar', { id: r.id, on: !r.ligada }), 'ok'); if (fwEdit === r.id) fwModo(null); }
-  catch (e) { fail(e); } finally { loadFwList(); }
+  if (b.dataset.fw === 'del' && !(await pedirConfirmacao((f) => b.closest('.row-i').after(f), { rotulo: `Remover o bloqueio de ${SENTIDO[r.dir].toLowerCase()} de ${exeNome(r.exe)}?`, botao: 'Remover', perigo: true }))) return;
+  await acao(b, async () => {
+    const m = b.dataset.fw === 'del' ? await invoke('fw_remover', { id: r.id }) : await invoke('fw_ligar', { id: r.id, on: !r.ligada });
+    if (fwEdit === r.id) fwModo(null);
+    return m;
+  }, { aviso: 'Confirme o pedido de administrador do Windows…' });
+  loadFwList();
 });
 
 /* ---------- eventos da bandeja ---------- */
@@ -990,8 +1208,9 @@ ev.listen('novo-projeto', (e) => { go('painel'); setKind(e.payload); $('pname').
 ev.listen('abrir-preferencias', () => go('ajustes'));
 ev.listen('abrir-processos', () => go('processos'));
 ev.listen('abrir-firewall', () => go('firewall'));
+ev.listen('abrir-limpeza', () => { go('ajustes'); setTimeout(() => { $('limpar_tmp').scrollIntoView({ behavior: 'smooth', block: 'center' }); limparTemporarios(); }, 80); });
 ev.listen('sobre', () => { go('ajustes'); setTimeout(() => $('sobre').scrollIntoView({ behavior: 'smooth' }), 80); });
-ev.listen('erro', (e) => fail(e.payload));
+ev.listen('erro', (e) => fail(e.payload, null, false)); // o Elefante já registrou no log dele
 ev.listen('info', (e) => toast(e.payload, 'ok'));
 ev.listen('import-progresso', (e) => { $('dbmsg').textContent = `Importando… ${e.payload}%`; });
 // arrastar um .sql para a janela preenche a importação
@@ -1005,12 +1224,34 @@ ev.listen('tauri://drag-drop', (e) => {
 
 window.__TAURI__.app.getVersion().then((v) => { $('ver').textContent = 'v' + v; $('ver2').textContent = 'v' + v; }).catch(() => {});
 invoke('vcredist_ok').then((ok) => { $('vc').hidden = ok; }).catch(() => {});
+// versão nova do Elefante (confere uma vez, ao abrir): o clique para os serviços, instala e abre a versão nova
+invoke('atualizacao_ver').then((a) => {
+  if (!a) return;
+  $('atualizacao_tx').innerHTML = `Saiu o <b>Elefante ${esc(a.versao)}</b>. <a id="atualizacao_bt">Instalar agora</a>. Os serviços param, o Elefante fecha, instala e abre de novo.`;
+  $('atualizacao').hidden = false;
+  $('atualizacao_bt').onclick = async () => {
+    const b = $('atualizacao_bt'); if (b.dataset.busy) return;
+    b.dataset.busy = '1'; b.textContent = 'Baixando…';
+    try { await invoke('atualizacao_instalar'); } catch (e) { fail(e); b.textContent = 'Tentar de novo'; delete b.dataset.busy; }
+  };
+}).catch(() => {});
 // correção nova do PHP em uso (8.4.27 -> 8.4.28): o refresh confere ao abrir e a cada troca do PHP ativo; o clique baixa (se faltar), leva o php.ini e troca
 async function atualizarPatchPhp() {
   const a = $('php_patch_bt'); if (a.dataset.busy) return;
   a.dataset.busy = '1'; a.textContent = 'Atualizando…';
   try { toast(await invoke('php_atualizar_patch'), 'ok'); $('php_patch').hidden = true; loadPhpPainel().catch(fail); }
   catch (e) { fail(e); a.textContent = 'Tentar de novo'; delete a.dataset.busy; }
+}
+// versão nova da linha em uso do Node, do Python e do MariaDB: confere ao abrir e quando o Node ou o Python ativo muda
+let atualPedido = 0;
+function checarAtualizacoes() {
+  const pedido = ++atualPedido;
+  invoke('atualizacoes').then((l) => {
+    if (pedido !== atualPedido) return;
+    $('atualizacoes').hidden = !l.length;
+    $('atualizacoes_tx').innerHTML = l.map((a) => `<div>${a.instalada ? `O <b>${esc(a.nome)} ${esc(a.para)}</b> já está na bin` : `Saiu o <b>${esc(a.nome)} ${esc(a.para)}</b>`}, da mesma linha do ${esc(a.de)} que você usa. ` +
+      `<a data-atualizar="${esc(a.qual)}">${a.instalada ? 'Usar agora' : 'Atualizar agora'}</a>.${a.qual === 'mysql' ? ' Se estiver ligado, o MariaDB reinicia; os bancos ficam como estão.' : ''}</div>`).join('');
+  }).catch(() => { if (pedido === atualPedido) $('atualizacoes').hidden = true; });
 }
 let patchPedido = 0; // número da última conferência (troca rápida: vale a última)
 function checarPatchPhp() {

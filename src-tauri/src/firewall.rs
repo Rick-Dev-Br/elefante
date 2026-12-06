@@ -10,11 +10,12 @@ use super::*;
 const GRUPO: &str = "Elefante";
 
 // (nome, pasta em <bin>, executáveis dentro da pasta da versão): os mesmos caminhos que o Elefante usa pra rodar.
-const FERRAMENTAS: [(&str, &str, &[&str]); 6] = [
+const FERRAMENTAS: [(&str, &str, &[&str]); 7] = [
     ("Apache", "apache", &["bin/httpd.exe"]),
     ("Nginx", "nginx", &["nginx.exe"]),
     ("PHP", "php", &["php.exe", "php-cgi.exe"]),
     ("MariaDB", "mysql", &["bin/mysqld.exe"]),
+    ("PostgreSQL", "postgresql", &["bin/postgres.exe"]),
     ("Node.js", "nodejs", &["node.exe"]),
     ("Python", "python", &["python.exe"]),
 ];

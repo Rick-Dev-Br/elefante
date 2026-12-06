@@ -12,6 +12,7 @@ pub fn run(c: &Cfg, prog: &str, args: &[&str], cwd: &Path) -> Result<(), String>
         .args(args)
         .current_dir(cwd)
         .env("PATH", tool_path(c))
+        .envs(openssl_env(c))
         .env("GIT_TERMINAL_PROMPT", "0") // sem janela para responder: repositório privado falha em vez de travar
         .creation_flags(NO_WINDOW)
         .output()
@@ -127,7 +128,7 @@ fn preparar(st: &App, c: &Cfg, name: &str, dir: &Path) -> Result<String, String>
 pub fn project_preparar(st: State<App>, name: String) -> Result<String, String> {
     let c = load_cfg(&st.home);
     let s = list_sites(&c).into_iter().find(|s| s.name == name).ok_or("Esse site saiu da lista. Atualize a tela e tente de novo.")?;
-    let msg = preparar(&st, &c, &name, Path::new(&s.dir))?;
+    let msg = preparar(&st, &cfg_da_pasta(&c, &s.dir), &name, Path::new(&s.dir))?;
     Ok(if msg.is_empty() { format!("'{name}' já estava pronto.") } else { format!("'{name}':{msg}") })
 }
 
@@ -266,10 +267,10 @@ fn php_atende(pedido: &str, ativo: (u32, u32)) -> Option<bool> {
 #[tauri::command(async)]
 pub fn sites_info(st: State<App>) -> Vec<SiteInfo> {
     let c = load_cfg(&st.home);
-    let ativo = dbtools::versao_numeros(&c.php);
     list_sites(&c)
         .into_iter()
         .map(|s| {
+            let ativo = dbtools::versao_numeros(if s.php.is_empty() { &c.php } else { &s.php }); // o PHP que roda o site
             let dir = Path::new(&s.dir);
             let (composer, pacote) = (ler_json(&dir.join("composer.json")), ler_json(&dir.join("package.json")));
             let php_pede = composer.as_ref().and_then(|j| j["require"]["php"].as_str()).map(str::to_string);

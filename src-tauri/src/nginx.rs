@@ -22,22 +22,51 @@ pub fn write_nginx(home: &Path, c: &Cfg) -> Result<PathBuf, String> {
         if !ap.join("bin/openssl.exe").exists() {
             return Err("O HTTPS usa o openssl.exe do Apache: instale o Apache (não precisa ligar) ou desligue o HTTPS nas Preferências.".into());
         }
-        Some(apache::ensure_cert(home, c, &ap, &sites)?)
+        Some(apache::ensure_cert(home, c, &ap)?)
     } else {
         None
     };
 
     let ng = fwd(&root);
-    let server = |name: &str, doc: &str, default: &str| {
-        let ip = c.ip("nginx");
-        let autoindex = if ip == "127.0.0.1" { "on" } else { "off" }; // na rede, sem lista de arquivos (igual ao Apache)
-        let mut listen = format!("  listen {ip}:{}{default};\n", c.nginx_http_port);
+    // localhost/adminer, só para quem está nesta máquina; o ^~ impede o location do .php do site de pegar o pedido.
+    // O nome do host também é conferido (DNS rebinding: o pedido chega pelo IP desta máquina, mas com o nome de fora).
+    // O if vai nos dois location: o de dentro não herda o return do de fora.
+    let ad = Path::new(&c.bin).join("adminer");
+    let adminer = if ad.join("index.php").is_file() {
+        let host = r#"if ($host !~* "^(localhost|127\.0\.0\.1|\[::1\])$") { return 403; }"#;
+        format!(
+            r#"  location = /adminer {{ return 301 /adminer/; }}
+  location ^~ /adminer/ {{
+    alias "{d}/";
+    index index.php;
+    allow 127.0.0.1;
+    allow ::1;
+    deny all;
+    {host}
+    location ~ \.php$ {{
+      {host}
+      fastcgi_pass 127.0.0.1:{PHP_CGI};
+      include "{ng}/conf/fastcgi.conf";
+      fastcgi_param SCRIPT_FILENAME $request_filename;
+    }}
+  }}
+"#,
+            d = fwd(&ad)
+        )
+    } else {
+        String::new()
+    };
+    let ip = c.ip("nginx");
+    let listen = |default: &str| {
+        let mut l = format!("  listen {ip}:{}{default};\n", c.nginx_http_port);
         if let Some((crt, key)) = &cert {
-            listen += &format!(
-                "  listen {ip}:{} ssl{default};\n  ssl_certificate \"{crt}\";\n  ssl_certificate_key \"{key}\";\n",
-                c.nginx_https_port
-            );
+            l += &format!("  listen {ip}:{} ssl{default};\n  ssl_certificate \"{crt}\";\n  ssl_certificate_key \"{key}\";\n", c.nginx_https_port);
         }
+        l
+    };
+    let server = |name: &str, doc: &str, default: &str, extra: &str, cgi: u16| {
+        let autoindex = if ip == "127.0.0.1" { "on" } else { "off" }; // na rede, sem lista de arquivos (igual ao Apache)
+        let listen = listen(default);
         // sem .htaccess no Nginx: o que não for arquivo cai no index.php (Laravel, WordPress, Symfony)
         format!(
             r#"server {{
@@ -46,10 +75,10 @@ pub fn write_nginx(home: &Path, c: &Cfg) -> Result<PathBuf, String> {
   index index.php index.html;
   autoindex {autoindex};
   location ~ /\.(?!well-known) {{ deny all; }}
-  location / {{ try_files $uri $uri/ /index.php?$query_string; }}
+{extra}  location / {{ try_files $uri $uri/ /index.php?$query_string; }}
   location ~ \.php$ {{
     try_files $uri =404;
-    fastcgi_pass 127.0.0.1:{PHP_CGI};
+    fastcgi_pass 127.0.0.1:{cgi};
     fastcgi_read_timeout 300;
     include "{ng}/conf/fastcgi.conf";
   }}
@@ -57,11 +86,38 @@ pub fn write_nginx(home: &Path, c: &Cfg) -> Result<PathBuf, String> {
 "#
         )
     };
-    fs::write(sites_dir.join("00-default.conf"), server("localhost", &c.www.replace('\\', "/"), " default_server"))
+    fs::write(sites_dir.join("00-default.conf"), server("localhost", &c.www.replace('\\', "/"), " default_server", &adminer, PHP_CGI))
         .map_err(|e| e.to_string())?;
+    // site com PHP próprio: o php-cgi da versão dele (php_cgis)
+    let extras = php_extras(c);
     for s in &sites {
-        fs::write(sites_dir.join(format!("auto.{}.conf", s.name)), server(&format!("{}.{}", s.name, c.domain), &s.root, ""))
+        let cgi = porta_php_do_site(c, &extras, PHP_CGI_SITES, s).unwrap_or(PHP_CGI);
+        fs::write(sites_dir.join(format!("auto.{}.conf", s.name)), server(&format!("{}.{}", s.name, c.domain), &s.root, "", "", cgi))
             .map_err(|e| e.to_string())?;
+    }
+    // proxy: tudo para o servidor de desenvolvimento, com o WebSocket do HMR
+    for p in list_proxies(c) {
+        let srv = format!(
+            r#"server {{
+{listen}  server_name {name}.{dom};
+  location / {{
+    proxy_pass http://127.0.0.1:{porta};
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_read_timeout 300;
+  }}
+}}
+"#,
+            listen = listen(""),
+            name = p.name,
+            dom = c.domain,
+            porta = p.porta
+        );
+        fs::write(sites_dir.join(format!("proxy.{}.conf", p.name)), srv).map_err(|e| e.to_string())?;
     }
 
     let conf = format!(
@@ -74,6 +130,7 @@ http {{
   sendfile off;
   client_max_body_size 64m;
   server_names_hash_bucket_size 128;
+  map $http_upgrade $connection_upgrade {{ default upgrade; '' close; }}
   access_log "{logs}/nginx-access.log";
   error_log "{logs}/nginx-error.log" warn;
   include "{d}/sites/*.conf";
@@ -87,14 +144,15 @@ http {{
     Ok(f)
 }
 
-// Sobe o php-cgi (guardado como "php-cgi"; para junto com o Nginx) e devolve o processo do Nginx.
+// Sobe os php-cgi (o do PHP ativo e um por versão escolhida em algum site; param junto com o Nginx) e devolve o
+// processo do Nginx.
 pub fn start(st: &App, c: &Cfg, logs: &Path) -> Result<Child, String> {
     let conf = write_nginx(&st.home, c)?;
-    subir_php_cgi(st, c, logs, "php-cgi", PHP_CGI)?;
+    subir_php_cgis(st, c, logs, "nginx")?;
 
     let root = Path::new(&c.bin).join("nginx").join(&c.nginx);
     let mut cmd = Command::new(root.join("nginx.exe"));
     cmd.arg("-p").arg(format!("{}/", fwd(&st.home.join("nginx"))));
     cmd.arg("-c").arg(fwd(&conf)).arg("-e").arg(fwd(&logs.join("nginx-error.log")));
-    spawn(cmd, &logs.join("nginx.out"), &portas(c, "nginx")).inspect_err(|_| do_stop(st, "php-cgi"))
+    spawn(cmd, &logs.join("nginx.out"), &portas(c, "nginx")).inspect_err(|_| parar_php_cgis(st, "nginx"))
 }

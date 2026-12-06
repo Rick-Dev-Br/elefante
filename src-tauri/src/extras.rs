@@ -10,6 +10,105 @@ pub fn run_text(prog: &str, args: &[&str]) -> String {
         .unwrap_or_default()
 }
 
+// ---- log do próprio Elefante (logs/elefante.log): abertura, serviços, quedas e os erros mostrados na tela ----
+
+#[repr(C)]
+#[derive(Default)]
+struct SystemTime {
+    ano: u16,
+    mes: u16,
+    dia_da_semana: u16,
+    dia: u16,
+    hora: u16,
+    minuto: u16,
+    segundo: u16,
+    ms: u16,
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetLocalTime(t: *mut SystemTime);
+}
+
+// aaaa-mm-dd hh:mm:ss na hora local do Windows
+fn agora() -> String {
+    let mut t = SystemTime::default();
+    unsafe { GetLocalTime(&mut t) };
+    format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", t.ano, t.mes, t.dia, t.hora, t.minuto, t.segundo)
+}
+
+// Acrescenta uma linha. Passou de 1 MB: o arquivo vira elefante.log.anterior e recomeça. Falha ao gravar é
+// ignorada: o log serve ao suporte e nunca derruba o que estava sendo feito.
+pub fn registrar(home: &Path, msg: &str) {
+    use std::io::Write;
+    static TRAVA: Mutex<()> = Mutex::new(()); // serviço caindo e erro da tela ao mesmo tempo: uma linha inteira por vez
+    let _t = TRAVA.lock().unwrap_or_else(|e| e.into_inner());
+    let logs = home.join("logs");
+    let f = logs.join("elefante.log");
+    if fs::metadata(&f).is_ok_and(|m| m.len() > 1_000_000) {
+        let _ = fs::rename(&f, logs.join("elefante.log.anterior"));
+    }
+    let _ = fs::create_dir_all(&logs);
+    if let Ok(mut a) = fs::OpenOptions::new().create(true).append(true).open(&f) {
+        let _ = writeln!(a, "{} {}", agora(), msg.trim_end().replace('\n', "\n    "));
+    }
+}
+
+// Os erros que a tela mostra (o Rust já registra os que ele mesmo manda para a tela, em menu::erro).
+#[tauri::command(async)]
+pub fn registrar_erro(st: State<App>, msg: String) {
+    registrar(&st.home, &format!("aviso de erro na tela: {}", msg.chars().take(4000).collect::<String>()));
+}
+
+// ---- atualização do Elefante: Releases do GitHub, conferidas pela chave pública do tauri.conf.json ----
+
+// Sem a chave pública (plugins.updater.pubkey) a assinatura não tem como ser conferida: o aviso nem aparece.
+fn updater_com_chave(app: &AppHandle) -> bool {
+    app.config().plugins.0.get("updater").and_then(|u| u["pubkey"].as_str()).is_some_and(|k| !k.trim().is_empty())
+}
+
+#[derive(Serialize)]
+pub struct Atualizacao {
+    versao: String,
+}
+
+// Versão nova publicada, ou nada (sem internet ou sem versão nova, o aviso só não aparece).
+#[tauri::command]
+pub async fn atualizacao_ver(app: AppHandle) -> Option<Atualizacao> {
+    use tauri_plugin_updater::UpdaterExt;
+    if !updater_com_chave(&app) {
+        return None;
+    }
+    let u = app.updater().ok()?.check().await.ok()??;
+    Some(Atualizacao { versao: u.version })
+}
+
+// Para os serviços (o MariaDB desliga direito), baixa, confere a assinatura e roda o instalador, que fecha o
+// Elefante e abre a versão nova.
+#[tauri::command]
+pub async fn atualizacao_instalar(app: AppHandle) -> Result<(), String> {
+    use tauri_plugin_updater::UpdaterExt;
+    let home = app.state::<App>().home.clone();
+    let falhou = |e: tauri_plugin_updater::Error| {
+        registrar(&home, &format!("atualização: {e}"));
+        "A atualização ficou sem concluir agora. Confira a internet e tente de novo em alguns minutos.".to_string()
+    };
+    let u = app.updater().map_err(&falhou)?.check().await.map_err(&falhou)?.ok_or("O Elefante já está na versão mais nova.")?;
+    let a = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let st = a.state::<App>();
+        procs::stop_all(&st);
+        for s in SERVICES {
+            do_stop(&st, s);
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    registrar(&home, &format!("instalando o Elefante {}", u.version));
+    u.download_and_install(|_, _| {}, || {}).await.map_err(&falhou)?;
+    app.restart()
+}
+
 // Data/hora p/ nomes de pasta de backup (aaaammdd-hhmmss).
 pub fn stamp() -> String {
     let t = run_text("powershell", &["-NoProfile", "-Command", "Get-Date -Format yyyyMMdd-HHmmss"]);
@@ -89,6 +188,149 @@ pub fn vcredist_ok() -> bool {
     run_text("reg", &["query", r"HKLM\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64", "/v", "Installed"]).contains("0x1")
 }
 
+// localhost/adminer no servidor web que estiver ligado (o Apache primeiro). Tela Bancos e bandeja.
+pub fn adminer_url(st: &App) -> Result<String, String> {
+    let c = load_cfg(&st.home);
+    if !Path::new(&c.bin).join("adminer").join("index.php").is_file() {
+        return Err("O Adminer ainda não está na bin. Instale em Ajustes → Componentes e abra de novo.".into());
+    }
+    let porta = if running(st, "apache") {
+        c.http_port
+    } else if running(st, "nginx") {
+        c.nginx_http_port
+    } else {
+        return Err("O Adminer abre pelo Apache ou pelo Nginx. Ligue um deles no Painel e abra de novo.".into());
+    };
+    Ok(format!("http://localhost:{porta}/adminer/"))
+}
+
+#[tauri::command(async)]
+pub fn adminer_abrir(st: State<App>) -> Result<(), String> {
+    browse(&adminer_url(&st)?)
+}
+
+// O PHP 5.5/5.6 e o Apache VC11 precisam do Visual C++ 2012 (msvcr110.dll), que o 2015-2022 não cobre.
+// true = o PHP ou o Apache ativo precisa dele e o Windows não tem a DLL (é o arquivo que o Windows procura ao abrir).
+#[tauri::command(async)]
+pub fn vc2012_falta(st: State<App>) -> bool {
+    vc2012_falta_em(&load_cfg(&st.home))
+}
+
+fn vc2012_falta_em(c: &Cfg) -> bool {
+    let b = Path::new(&c.bin);
+    let precisa = apache::vc11(&b.join("php").join(&c.php).join("php.exe")) || apache::vc11(&b.join("apache").join(&c.apache).join("bin").join("libhttpd.dll"));
+    let system32 = Path::new(&std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into())).join("System32");
+    precisa && !system32.join("msvcr110.dll").exists()
+}
+
+// ---- diagnóstico num clique: o que costuma travar o ambiente, cada um com o que fazer ----
+
+#[derive(Serialize)]
+pub struct ItemDiag {
+    titulo: &'static str,
+    ok: bool,
+    detalhe: String,
+}
+
+fn item_diag(titulo: &'static str, problemas: Vec<String>, tudo_certo: &str) -> ItemDiag {
+    let ok = problemas.is_empty();
+    ItemDiag { titulo, ok, detalhe: if ok { tudo_certo.to_string() } else { problemas.join("\n") } }
+}
+
+fn nome_do_servico(svc: &str) -> &str {
+    match svc {
+        "mysql" => "MariaDB",
+        "postgres" => "PostgreSQL",
+        "apache" => "Apache",
+        "nginx" => "Nginx",
+        "redis" => "Redis",
+        "memcached" => "Memcached",
+        "mailpit" => "Mailpit",
+        x => x,
+    }
+}
+
+#[tauri::command(async)]
+pub fn diagnostico(st: State<App>) -> Vec<ItemDiag> {
+    let c = load_cfg(&st.home);
+    let b = Path::new(&c.bin);
+    let mut v = Vec::new();
+
+    let cfg = if CONFIG_ILEGIVEL.load(Ordering::Relaxed) {
+        vec!["O config.json ficou ilegível e valem os valores padrão. Confira os Ajustes e salve (a cópia do arquivo está em config.json.bak).".to_string()]
+    } else {
+        vec![]
+    };
+    v.push(item_diag("Configuração", cfg, "O config.json foi lido."));
+
+    let pastas = [("bin", &c.bin), ("dos sites", &c.www)]
+        .into_iter()
+        .filter(|(_, d)| !Path::new(d).is_dir())
+        .map(|(nome, d)| format!("A pasta {nome} ({d}) não existe. Confira o caminho em Ajustes."))
+        .collect();
+    v.push(item_diag("Pastas", pastas, "A bin e a pasta dos sites estão no lugar."));
+
+    let versoes = [
+        ("PHP", true, b.join("php").join(&c.php).join("php.exe"), &c.php),
+        ("Apache", c.sobe("apache"), b.join("apache").join(&c.apache).join("bin/httpd.exe"), &c.apache),
+        ("Nginx", c.sobe("nginx"), b.join("nginx").join(&c.nginx).join("nginx.exe"), &c.nginx),
+        ("MariaDB", c.sobe("mysql"), b.join("mysql").join(&c.mysql).join("bin/mysqld.exe"), &c.mysql),
+    ]
+    .into_iter()
+    .filter(|(_, usa, exe, _)| *usa && !exe.is_file())
+    .map(|(nome, _, _, ver)| format!("O {nome} {ver} saiu da bin. Escolha outra versão em Ajustes ou instale em Componentes."))
+    .collect();
+    v.push(item_diag("Versões ativas", versoes, "O PHP e os serviços marcados para iniciar estão instalados."));
+
+    let mut vc = vec![];
+    if !vcredist_ok() {
+        vc.push("Falta o Visual C++ 2015-2022 (x64), que o Apache, o PHP e o MariaDB usam. Baixe pelo aviso do Painel.".to_string());
+    }
+    if vc2012_falta_em(&c) {
+        vc.push("O PHP ou o Apache ativo usa o Visual C++ 2012, que falta no Windows. Baixe pelo aviso do Painel.".to_string());
+    }
+    v.push(item_diag("Visual C++", vc, "O Visual C++ que as versões ativas usam está instalado."));
+
+    // só de quem está parado: a porta de um serviço no ar é dele mesmo
+    let mut ocupadas = vec![];
+    for svc in marcados(&c) {
+        if running(&st, svc) {
+            continue;
+        }
+        for porta in portas(&c, svc).into_iter().filter(|&p| in_use(p)) {
+            let quem = port_owner(porta).map_or_else(String::new, |o| format!(" pelo {} (PID {})", o.name, o.pid));
+            ocupadas.push(format!("A porta {porta} do {} está ocupada{quem}. Feche esse programa ou troque a porta em Ajustes.", nome_do_servico(svc)));
+        }
+    }
+    v.push(item_diag("Portas", ocupadas, "As portas dos serviços marcados para iniciar estão livres."));
+
+    let falta = hosts_faltando_em(&ler_hosts(), &enderecos_dos_sites(&c));
+    let hosts = if falta.is_empty() {
+        vec![]
+    } else {
+        let botao = if falta.len() == 1 { "Abrir 1 site sem internet".to_string() } else { format!("Abrir {} sites sem internet", falta.len()) };
+        vec![format!("{} site(s) só abrem com internet. Use o botão \"{botao}\" na tela Sites.", falta.len())]
+    };
+    v.push(item_diag("Sites sem internet", hosts, "Todos os sites abrem sem internet."));
+
+    let path = if envpath::faltando(&c).is_empty() {
+        vec![]
+    } else {
+        vec!["O PATH do Windows está sem as versões ativas: fora do Terminal do Elefante, o php, o composer e o node podem ser outros. Use \"Recarregar agora\" em Ajustes → PATH do Windows.".to_string()]
+    };
+    v.push(item_diag("PATH do Windows", path, "O PATH do Windows aponta para as versões ativas."));
+
+    if c.ssl {
+        let https = if ssl_trusted() {
+            vec![]
+        } else {
+            vec!["O Windows ainda não confia no certificado do Elefante, e o navegador avisa \"não seguro\". Use o botão \"Confiar no HTTPS\" na tela Sites.".to_string()]
+        };
+        v.push(item_diag("Certificado HTTPS", https, "O Windows confia no certificado do Elefante."));
+    }
+    v
+}
+
 // ---- iniciar com o Windows (chave Run do usuário; abre só na bandeja) ----
 
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
@@ -135,7 +377,7 @@ fn hosts_faltando_em(hosts: &str, enderecos: &[String]) -> Vec<String> {
 }
 
 fn enderecos_dos_sites(c: &Cfg) -> Vec<String> {
-    list_sites(c).into_iter().map(|s| format!("{}.{}", s.name, c.domain)).collect()
+    nomes_dos_sites(c).into_iter().map(|n| format!("{n}.{}", c.domain)).collect()
 }
 
 // Texto que entra no fim do hosts. Sem quebra no fim do arquivo atual, a 1ª linha nova grudaria na última dele.
@@ -201,10 +443,13 @@ fn caminho_do_log(st: &App, c: &Cfg, name: &str) -> Result<PathBuf, String> {
     Ok(match name {
         "apache-error" | "apache-access" | "nginx-error" | "nginx-access" => l.join(format!("{name}.log")),
         "mysql" => l.join("mysql.out"),
+        "postgres" => l.join("postgres.out"),
         "redis" => l.join("redis.out"),
+        "memcached" => l.join("memcached.out"),
         "mysql-lentas" => l.join("mysql-lentas.log"),
         "mysql-consultas" => l.join("mysql-consultas.log"),
         "mailpit" => l.join("mailpit.out"),
+        "elefante" => l.join("elefante.log"),
         "php" => php_log(c, &st.home),
         x if x.starts_with("proc:") => l.join(format!("proc-{}.log", &x[5..].replace(|ch: char| !ch.is_ascii_alphanumeric(), ""))),
         x if x.starts_with("site:") => {
@@ -273,6 +518,24 @@ pub fn log_limpar(st: State<App>, name: String) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn log_do_elefante_tem_data_e_recomeca_depois_de_1_mb() {
+        let h = std::env::temp_dir().join(format!("elefante-teste-log-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&h);
+        registrar(&h, "apache iniciado");
+        registrar(&h, "erro\ncom duas linhas\n");
+        let t = fs::read_to_string(h.join("logs/elefante.log")).unwrap();
+        let l: Vec<&str> = t.lines().collect();
+        assert_eq!(l.len(), 3);
+        assert!(l[0].ends_with(" apache iniciado") && l[0].as_bytes()[4] == b'-' && l[0].as_bytes()[10] == b' ', "{}", l[0]);
+        assert_eq!(l[2], "    com duas linhas", "a 2ª linha de uma mensagem fica recuada, sem a data");
+        fs::write(h.join("logs/elefante.log"), vec![b'x'; 1_000_001]).unwrap();
+        registrar(&h, "depois do corte");
+        assert_eq!(fs::metadata(h.join("logs/elefante.log.anterior")).unwrap().len(), 1_000_001);
+        assert!(fs::read_to_string(h.join("logs/elefante.log")).unwrap().ends_with(" depois do corte\n"));
+        let _ = fs::remove_dir_all(&h);
+    }
 
     #[test]
     fn hosts_so_acrescenta_o_que_falta() {

@@ -18,7 +18,7 @@ fn openssl(bin: &Path, conf: &Path, args: &[&str]) -> Result<(), String> {
 // CA própria (criada uma vez) + 1 certificado com SAN de todos os sites.
 // Refeito só quando a lista de hosts muda. Retorna (cert, chave).
 // ponytail: cert vale 825 dias; apagar <app_data>/ssl/san.txt força renovar
-pub fn ensure_cert(home: &Path, c: &Cfg, apache_root: &Path, sites: &[Site]) -> Result<(String, String), String> {
+pub fn ensure_cert(home: &Path, c: &Cfg, apache_root: &Path) -> Result<(String, String), String> {
     let dir = home.join("ssl");
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let ossl = apache_root.join("bin/openssl.exe");
@@ -35,7 +35,7 @@ pub fn ensure_cert(home: &Path, c: &Cfg, apache_root: &Path, sites: &[Site]) -> 
     }
     let mut hosts = vec!["localhost".to_string(), c.domain.clone(), format!("*.{}", c.domain)];
     // curinga cobre só 1 nível: nomes com ponto (ex.: meu.site) precisam de entrada própria
-    hosts.extend(sites.iter().map(|s| format!("{}.{}", s.name, c.domain)));
+    hosts.extend(nomes_dos_sites(c).iter().map(|n| format!("{n}.{}", c.domain)));
     let san = hosts.iter().map(|h| format!("DNS:{h}")).collect::<Vec<_>>().join(",");
 
     let ok = dir.join("site.crt").exists() && fs::read_to_string(dir.join("san.txt")).map(|s| s == san).unwrap_or(false);
@@ -60,21 +60,32 @@ pub fn ensure_cert(home: &Path, c: &Cfg, apache_root: &Path, sites: &[Site]) -> 
 
 // Módulo do Apache de uma pasta do PHP: (módulo, dll do PHP, nome no LoadModule). Só a TS tem, e o nome muda com a
 // versão maior: php5apache2_4.dll + php5ts.dll (5.x), php7... (7.x), php8... (8.x, que trocou o nome para php_module).
-pub fn modulo_apache(php: &Path) -> Option<(PathBuf, PathBuf, &'static str)> {
+// O módulo só serve se for da mesma família do Apache: o VC11 (PHP 5.5/5.6, Apache 2.4.38 VC11) só carrega no VC11, e
+// do VC14 ao VS18 todos convivem. Fora da família, o Apache roda esse PHP pelo php-cgi, que a pasta TS também traz.
+pub fn modulo_apache(php: &Path, apache: &Path) -> Option<(PathBuf, PathBuf, &'static str)> {
     [("php8", "php_module"), ("php7", "php7_module"), ("php5", "php5_module")]
         .into_iter()
         .map(|(p, nome)| (php.join(format!("{p}apache2_4.dll")), php.join(format!("{p}ts.dll")), nome))
         .find(|(modulo, _, _)| modulo.exists())
+        .filter(|(modulo, _, _)| vc11(modulo) == vc11(&apache.join("bin").join("libhttpd.dll")))
 }
 
-// PHP ativo sem o módulo do Apache (NTS): o Apache roda o PHP num php-cgi próprio, por FastCGI, como o Nginx.
+// Compilado com o Visual C++ 2012 (VC11): importa o msvcr110.dll. Pelo conteúdo, não pelo nome da pasta, que pode
+// ter sido renomeada. O módulo, o php.exe e o libhttpd.dll são pequenos (menos de 1 MB).
+pub fn vc11(arquivo: &Path) -> bool {
+    fs::read(arquivo).is_ok_and(|b| b.windows(12).any(|w| w.eq_ignore_ascii_case(b"msvcr110.dll")))
+}
+
+// PHP ativo sem módulo que sirva neste Apache (NTS, ou TS de outra família): o Apache roda o PHP num php-cgi próprio,
+// por FastCGI, como o Nginx.
 pub fn usa_fastcgi(c: &Cfg) -> bool {
-    modulo_apache(&Path::new(&c.bin).join("php").join(&c.php)).is_none()
+    let b = Path::new(&c.bin);
+    modulo_apache(&b.join("php").join(&c.php), &b.join("apache").join(&c.apache)).is_none()
 }
 
-// Como o Apache roda o PHP: pelo módulo (TS) ou passando o .php para o php-cgi (NTS).
+// Como o Apache roda o PHP: pelo módulo (TS da mesma família) ou passando o .php para o php-cgi.
 fn conf_php(root: &Path, php: &Path) -> String {
-    if let Some((modulo, php_ts, nome)) = modulo_apache(php) {
+    if let Some((modulo, php_ts, nome)) = modulo_apache(php, root) {
         // LoadFile: o Windows procura o php8ts.dll (ou php7ts, php5ts) primeiro na pasta do httpd.exe. Se lá tiver o de
         // outra versão (há ferramentas que copiam pra lá ao trocar de PHP), o Apache cai ao iniciar. Carregando antes, vale o certo.
         return format!(
@@ -84,14 +95,50 @@ fn conf_php(root: &Path, php: &Path) -> String {
             fwd(php)
         );
     }
-    // A barra depois da porta é obrigatória no Windows: sem ela, o "C:" do arquivo gruda no endereço ("porta 9124c:").
-    // O Apache manda o SCRIPT_FILENAME como /C:/... (ou com o proxy:fcgi:// na frente), que o php-cgi não acha: a
-    // regra deixa só o caminho a partir do disco.
+    fcgi(PHP_CGI_APACHE)
+}
+
+// Passa o .php para o php-cgi da porta. Também dentro do vhost de um site com PHP próprio: lá o SetHandler vale mais
+// que o AddHandler do módulo.
+// A barra depois da porta é obrigatória no Windows: sem ela, o "C:" do arquivo gruda no endereço ("porta 9124c:").
+// O Apache manda o SCRIPT_FILENAME como /C:/... (ou com o proxy:fcgi:// na frente), que o php-cgi não acha: a
+// regra deixa só o caminho a partir do disco.
+// mod_proxy e mod_proxy_fcgi entram com os outros módulos (write_apache)
+fn fcgi(porta: u16) -> String {
     format!(
-        "LoadModule proxy_module \"{r}/modules/mod_proxy.so\"\nLoadModule proxy_fcgi_module \"{r}/modules/mod_proxy_fcgi.so\"\n\
-<FilesMatch \"\\.php$\">\n  SetHandler \"proxy:fcgi://127.0.0.1:{PHP_CGI_APACHE}/\"\n</FilesMatch>\n\
-ProxyFCGISetEnvIf \"reqenv('SCRIPT_FILENAME') =~ m#^(?:proxy:fcgi://[^/]+)?/([A-Za-z]:/.*)#\" SCRIPT_FILENAME \"$1\"\n",
-        r = fwd(root)
+        "<FilesMatch \"\\.php$\">\n  SetHandler \"proxy:fcgi://127.0.0.1:{porta}/\"\n</FilesMatch>\n\
+ProxyFCGISetEnvIf \"reqenv('SCRIPT_FILENAME') =~ m#^(?:proxy:fcgi://[^/]+)?/([A-Za-z]:/.*)#\" SCRIPT_FILENAME \"$1\"\n"
+    )
+}
+
+// localhost/adminer, só para quem está nesta máquina, mesmo com o Apache aberto na rede. Vazio sem o Adminer na bin.
+// O nome do host também é conferido: uma página da internet que aponta o próprio nome para 127.0.0.1 (DNS rebinding)
+// chega pelo IP desta máquina, mas com o nome dela.
+fn conf_adminer(c: &Cfg) -> String {
+    let d = Path::new(&c.bin).join("adminer");
+    if !d.join("index.php").is_file() {
+        return String::new();
+    }
+    format!(
+        r#"  Alias /adminer "{d}"
+  <Directory "{d}">
+    <RequireAll>
+      Require local
+      Require expr "%{{HTTP_HOST}} =~ /^(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?$/i"
+    </RequireAll>
+  </Directory>
+"#,
+        d = fwd(&d)
+    )
+}
+
+// Tudo vai para o servidor de desenvolvimento, inclusive o WebSocket do recarregar sozinho (HMR do Vite). O Host
+// segue como 127.0.0.1:<porta>, que o Vite aceita sem allowedHosts. O Location libera o que a regra geral bloqueia
+// para os arquivos do disco (/node_modules/.vite/...): quem responde é o servidor de desenvolvimento.
+fn corpo_proxy(porta: u16) -> String {
+    format!(
+        "  RewriteEngine On\n  RewriteCond %{{HTTP:Upgrade}} websocket [NC]\n  RewriteRule ^/(.*) ws://127.0.0.1:{porta}/$1 [P,L]\n\
+  ProxyPass / http://127.0.0.1:{porta}/\n  ProxyPassReverse / http://127.0.0.1:{porta}/\n  <Location \"/\">\n    Require all granted\n  </Location>\n"
     )
 }
 
@@ -115,7 +162,7 @@ pub fn write_apache(home: &Path, c: &Cfg) -> Result<PathBuf, String> {
 
     let mods: String = [
         "access_compat", "alias", "authz_core", "authz_host", "autoindex", "dir", "env", "headers",
-        "log_config", "mime", "rewrite", "setenvif",
+        "log_config", "mime", "proxy", "proxy_fcgi", "proxy_http", "proxy_wstunnel", "rewrite", "setenvif",
     ]
     .iter()
     .filter(|m| root.join(format!("modules/mod_{m}.so")).exists())
@@ -123,7 +170,7 @@ pub fn write_apache(home: &Path, c: &Cfg) -> Result<PathBuf, String> {
     .collect();
 
     let sites = list_sites(c);
-    let cert = if c.ssl { Some(ensure_cert(home, c, &root, &sites)?) } else { None };
+    let cert = if c.ssl { Some(ensure_cert(home, c, &root)?) } else { None };
     let ssl_conf = if cert.is_some() {
         format!(
             "LoadModule socache_shmcb_module \"{r}/modules/mod_socache_shmcb.so\"\nLoadModule ssl_module \"{r}/modules/mod_ssl.so\"\nListen {}:{}\nSSLSessionCache \"shmcb:{}/ssl_scache(512000)\"\n",
@@ -174,28 +221,32 @@ Include "{dir}/sites/*.conf"
     );
     // Lista de arquivos só quando ninguém de fora alcança: na rede, quem abre a raiz veria todos os projetos.
     let indexes = if c.ip("apache") == "127.0.0.1" { "Indexes " } else { "" };
-    let block = |port: u16, name: &str, doc: &str, ssl: &str| {
-        format!(
-            "<VirtualHost *:{port}>\n  ServerName {name}\n  DocumentRoot \"{doc}\"\n{ssl}  <Directory \"{doc}\">\n    Options {indexes}FollowSymLinks\n    AllowOverride All\n    Require all granted\n  </Directory>\n</VirtualHost>\n"
-        )
+    let pasta = |doc: &str| {
+        format!("  DocumentRoot \"{doc}\"\n  <Directory \"{doc}\">\n    Options {indexes}FollowSymLinks\n    AllowOverride All\n    Require all granted\n  </Directory>\n")
     };
     // http + (se SSL ligado) https do mesmo site
-    let vhost = |name: &str, doc: &str| {
-        let mut s = block(c.http_port, name, doc, "");
+    let vhost = |name: &str, corpo: &str| {
+        let block = |port: u16, ssl: &str| format!("<VirtualHost *:{port}>\n  ServerName {name}\n{ssl}{corpo}</VirtualHost>\n");
+        let mut s = block(c.http_port, "");
         if let Some((crt, key)) = &cert {
-            let ssl = format!("  SSLEngine on\n  SSLCertificateFile \"{crt}\"\n  SSLCertificateKeyFile \"{key}\"\n");
-            s += &block(c.https_port, name, doc, &ssl);
+            s += &block(c.https_port, &format!("  SSLEngine on\n  SSLCertificateFile \"{crt}\"\n  SSLCertificateKeyFile \"{key}\"\n"));
         }
         s
     };
-    fs::write(sites_dir.join("00-default.conf"), vhost("localhost", &c.www.replace('\\', "/")))
+    // o Adminer só no localhost: nos sites dos projetos, uma rota /adminer continua sendo do projeto
+    let localhost = vhost("localhost", &pasta(&c.www.replace('\\', "/"))).replace("</VirtualHost>", &format!("{}</VirtualHost>", conf_adminer(c)));
+    fs::write(sites_dir.join("00-default.conf"), localhost)
         .map_err(|e| e.to_string())?;
+    // site com PHP próprio: o php-cgi da versão dele (php_cgis)
+    let extras = php_extras(c);
     for s in &sites {
-        fs::write(
-            sites_dir.join(format!("auto.{}.conf", s.name)),
-            vhost(&format!("{}.{}", s.name, c.domain), &s.root),
-        )
-        .map_err(|e| e.to_string())?;
+        let php = porta_php_do_site(c, &extras, PHP_CGI_SITES_APACHE, s).map(fcgi).unwrap_or_default();
+        fs::write(sites_dir.join(format!("auto.{}.conf", s.name)), vhost(&format!("{}.{}", s.name, c.domain), &(pasta(&s.root) + &php)))
+            .map_err(|e| e.to_string())?;
+    }
+    for p in list_proxies(c) {
+        fs::write(sites_dir.join(format!("proxy.{}.conf", p.name)), vhost(&format!("{}.{}", p.name, c.domain), &corpo_proxy(p.porta)))
+            .map_err(|e| e.to_string())?;
     }
     let f = dir.join("httpd.conf");
     fs::write(&f, conf).map_err(|e| e.to_string())?;

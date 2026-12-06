@@ -31,6 +31,8 @@ pub struct Versoes {
     apache: Vec<String>,
     nginx: Vec<String>,
     mysql: Vec<String>,
+    node: Vec<String>,
+    python: Vec<String>,
 }
 
 #[tauri::command(async)]
@@ -42,6 +44,8 @@ pub fn versoes(st: State<App>) -> Versoes {
         apache: menu::versions(&b.join("apache")),
         nginx: menu::versions(&b.join("nginx")),
         mysql: menu::versions(&b.join("mysql")),
+        node: versoes_de(&c, "node"),
+        python: versoes_de(&c, "python"),
     }
 }
 
@@ -69,7 +73,7 @@ fn ativas(txt: &str) -> Vec<String> {
 }
 
 // Ligar: reativa a 1ª linha comentada ou cria uma depois da última de extensão. Desligar: comenta todas.
-fn ligar_extensao(txt: &str, nome: &str, ligar: bool) -> String {
+pub fn ligar_extensao(txt: &str, nome: &str, ligar: bool) -> String {
     let nl = if txt.contains("\r\n") { "\r\n" } else { "\n" };
     let mut feito = !ligar || ativas(txt).iter().any(|n| n == nome);
     let (mut linhas, mut ultima) = (Vec::new(), None);

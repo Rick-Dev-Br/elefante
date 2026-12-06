@@ -1,12 +1,14 @@
 {
   "productName": "Elefante",
-  "version": "1.0.0",
   "identifier": "dev.elefante.app",
   "build": { "frontendDist": "../ui" },
   "app": {
     "withGlobalTauri": true,
     "windows": [{ "label": "main", "title": "Elefante", "width": 980, "height": 680, "minWidth": 820, "minHeight": 520 }],
-    "security": { "csp": null }
+    "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:",
+      "dangerousDisableAssetCspModification": ["style-src"]
+    }
   },
   "bundle": {
     "active": true,
@@ -16,5 +18,11 @@
     "longDescription": "Elefante: Apache, PHP, MariaDB e Mailpit para desenvolvimento web local, com sites automáticos, HTTPS local e criação rápida de projetos. Criado por Rick-Dev-Br.",
     "targets": ["nsis"],
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.ico"]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "",
+      "endpoints": ["https://github.com/Rick-Dev-Br/elefante/releases/latest/download/latest.json"]
+    }
   }
 }

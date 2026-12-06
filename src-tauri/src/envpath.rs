@@ -72,6 +72,13 @@ fn avisar_windows() {
 }
 
 // O que o PATH deve ter: as pastas do terminal do Elefante + Apache e Nginx da versão ativa (só as que existem).
+// Pastas das versões ativas que faltam no PATH do usuário (diagnóstico).
+pub fn faltando(c: &Cfg) -> Vec<String> {
+    let atual = ler("Environment", "Path").map(|(v, _)| v).unwrap_or_default();
+    let tem: HashSet<String> = atual.split(';').map(path_key).collect();
+    pastas(c).into_iter().filter(|p| !tem.contains(&path_key(p))).collect()
+}
+
 pub fn pastas(c: &Cfg) -> Vec<String> {
     let b = Path::new(&c.bin);
     tool_dirs(c)
@@ -115,7 +122,7 @@ fn sincronizar(sub: &str, home: &Path, bin: &str, desejado: &[String]) -> Result
         gravar(sub, "Path", &novo, tipo)?;
     }
     if postos != nossos {
-        fs::write(&anot, serde_json::to_string_pretty(&postos).unwrap())
+        gravar_atomico(&anot, &serde_json::to_string_pretty(&postos).unwrap())
             .map_err(|e| format!("O PATH foi atualizado, mas não consegui salvar {}: {e}", fwd(&anot)))?;
     }
     Ok(mudou)
