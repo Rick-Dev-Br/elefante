@@ -1,7 +1,6 @@
 {
   "name": "elefante",
   "private": true,
-  "version": "1.0.0",
   "scripts": {
     "dev": "tauri dev",
     "build": "tauri build"
