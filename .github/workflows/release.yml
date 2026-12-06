@@ -1,0 +1,32 @@
+name: Release
+
+# Uma tag v* (ex.: v1.2.0, igual à versão do Cargo.toml) gera o instalador, a Release e o latest.json que o
+# Elefante consulta para se atualizar. Segredos do repositório: TAURI_SIGNING_PRIVATE_KEY e
+# TAURI_SIGNING_PRIVATE_KEY_PASSWORD (a chave que assina a atualização, par da pubkey do tauri.conf.json).
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  release:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+      - run: npm ci
+      # fixada no commit: esta etapa recebe a chave que assina as atualizações
+      - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: Elefante ${{ github.ref_name }}
+          releaseDraft: false
+          # os arquivos da atualização (.sig e latest.json) só no release: no PC, o npm run build segue sem a chave
+          args: --config src-tauri/tauri.release.conf.json
