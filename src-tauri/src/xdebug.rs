@@ -2,7 +2,6 @@
 // Sem uma linha que sirva (nenhuma, ou a DLL dela sumiu da ext), baixa do xdebug.org a versão certa para o PHP ativo
 // e escreve o bloco [xdebug] de novo.
 use super::*;
-use crate::project::run;
 
 // Xdebug de cada PHP (xdebug.org/docs/compat; as DLLs conferidas em xdebug.org/files): no PHP 8, o mais novo; nos
 // antigos, o último que saiu para eles. ponytail: versões fixas, como os outros componentes; troque aqui pra atualizar
@@ -134,14 +133,13 @@ fn dll_para_ligar(c: &Cfg, ext: &Path) -> Result<String, String> {
             format!("O Elefante ainda não sabe qual Xdebug serve para o {}. Baixe a DLL certa em xdebug.org/download, copie para {} e ligue de novo.", c.php, fwd(ext))
         });
     };
+    let _t = components::BAIXANDO.lock().unwrap_or_else(|e| e.into_inner()); // pela bandeja e pela janela juntas, o 2º pedido acha a DLL pronta
     if ext.join(&nome).is_file() {
         return Ok(nome);
     }
-    let destino = ext.join(&nome);
-    match run(c, components::CURL, &["-fL", "-o", &destino.to_string_lossy(), &format!("https://xdebug.org/files/{nome}")], ext) {
+    match components::baixar_para(c, &format!("https://xdebug.org/files/{nome}"), &ext.join(&nome)) {
         Ok(_) => Ok(nome),
         Err(e) => {
-            let _ = fs::remove_file(&destino);
             manual().ok_or_else(|| {
                 format!("O {nome} ficou sem baixar do xdebug.org. Confira a internet e ligue de novo, ou baixe esse arquivo em xdebug.org/download, copie para {} e ligue de novo.\n{e}", fwd(ext))
             })
@@ -152,7 +150,8 @@ fn dll_para_ligar(c: &Cfg, ext: &Path) -> Result<String, String> {
 // Liga se estiver desligado e vice-versa; devolve o novo estado. Quem chama reinicia o servidor web.
 pub fn alternar(c: &Cfg) -> Result<bool, String> {
     let f = ini(c);
-    let txt = fs::read_to_string(&f).map_err(|e| format!("Não consegui ler {}: {e}", fwd(&f)))?;
+    let ler = || fs::read_to_string(&f).map_err(|e| format!("Não consegui ler {}: {e}", fwd(&f)));
+    let txt = ler()?;
     let ligar = !ativo(&txt);
     let ext = Path::new(&c.bin).join("php").join(&c.php).join("ext");
     // ligar religa a 1ª linha: só se a DLL dela ainda estiver na ext
@@ -161,7 +160,8 @@ pub fn alternar(c: &Cfg) -> Result<bool, String> {
         Some(t) if !ligar || serve => t,
         _ => {
             let nome = dll_para_ligar(c, &ext)?;
-            format!("{}\n\n{}", sem_xdebug(&txt).trim_end(), bloco(&nome, xdebug2(&c.php)))
+            // lê de novo: a espera pode ser longa, e a instalação de uma extensão grava neste arquivo
+            format!("{}\n\n{}", sem_xdebug(&ler()?).trim_end(), bloco(&nome, xdebug2(&c.php)))
         }
     };
     fs::write(&f, novo).map_err(|e| e.to_string())?;
@@ -238,5 +238,28 @@ mod tests {
         assert!(dll_existe(&ext, "zend_extension=\"php_xdebug-2.5.5-5.6-vc11-x86_64.dll\" ; comentário"));
         assert!(!dll_existe(&ext, "zend_extension=xdebug"));
         let _ = fs::remove_dir_all(&h);
+    }
+
+    #[test]
+    fn ligar_mantem_a_extensao_instalada_durante_a_espera() {
+        let h = std::env::temp_dir().join(format!("elefante-teste-xdebug-espera-{}", std::process::id()));
+        let php = "php-8.4.13-Win32-vs17-x64";
+        let ext = h.join("php").join(php).join("ext");
+        fs::create_dir_all(&ext).unwrap();
+        fs::write(ext.join(dll(php).unwrap()), "").unwrap();
+        let ini = ext.parent().unwrap().join("php.ini");
+        fs::write(&ini, "[PHP]\nextension=curl\n").unwrap();
+        let c = Cfg { bin: fwd(&h), php: php.into(), ..Cfg::default() };
+        let instalando = components::BAIXANDO.lock().unwrap();
+        let txt = thread::scope(|s| {
+            let t = s.spawn(|| alternar(&c));
+            thread::sleep(Duration::from_millis(500)); // já leu o php.ini e espera a instalação
+            fs::write(&ini, "[PHP]\nextension=curl\nextension=memcached\n").unwrap();
+            drop(instalando);
+            assert!(t.join().unwrap().unwrap());
+            fs::read_to_string(&ini).unwrap()
+        });
+        let _ = fs::remove_dir_all(&h);
+        assert!(ativo(&txt) && txt.contains("extension=memcached\n"), "{txt}");
     }
 }

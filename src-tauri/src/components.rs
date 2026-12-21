@@ -144,7 +144,26 @@ const ADMINER_PLUGINS: &str = r"<?php
 return array(new Adminer\Password('$2y$12$baVx8AHeRlwd2.XI6VtoaOHflCMY0rKlbpCLkul9qpy5X6./B.kdq'));
 ";
 
-pub const CURL: &str = "C:\\Windows\\System32\\curl.exe"; // curl.exe e tar.exe vêm com o Windows 10+
+const CURL: &str = "C:\\Windows\\System32\\curl.exe"; // curl.exe e tar.exe vêm com o Windows 10+
+// Desiste de conexão que não abre (20 s) ou que fica parada (menos de 1 KB/s por 60 s). Sem tempo total: numa internet
+// lenta, um pacote grande pode levar muitos minutos e terminar bem.
+const SEM_TRAVAR: [&str; 6] = ["--connect-timeout", "20", "--speed-limit", "1024", "--speed-time", "60"];
+
+pub fn baixar(c: &Cfg, args: &[&str], pasta: &Path) -> Result<(), String> {
+    run(c, CURL, &[&SEM_TRAVAR[..], args].concat(), pasta)
+}
+
+// Baixa ao lado e só renomeia no fim: um download interrompido nunca fica com o nome do arquivo pronto.
+pub fn baixar_para(c: &Cfg, url: &str, destino: &Path) -> Result<(), String> {
+    let pasta = destino.parent().ok_or("Destino sem pasta.")?;
+    let parcial = pasta.join(format!("{}.parcial", destino.file_name().unwrap_or_default().to_string_lossy()));
+    let r = baixar(c, &["-fL", "-o", &parcial.to_string_lossy(), url], pasta).and_then(|()| fs::rename(&parcial, destino).map_err(|e| e.to_string()));
+    if r.is_err() {
+        let _ = fs::remove_file(&parcial);
+    }
+    r
+}
+
 const TAR: &str = "C:\\Windows\\System32\\tar.exe";
 
 // OPcache em dev: acelera sem esconder mudança (revalidate_freq=0 confere o arquivo a cada requisição).
@@ -156,7 +175,7 @@ fn opcache_ini(pasta_php: &str) -> String {
 
 fn php_ini(home: &Path, c: &Cfg, php: &Path) -> Result<(), String> {
     let ca = php.join("cacert.pem");
-    run(c, CURL, &["-fL", "-o", &ca.to_string_lossy(), "https://curl.se/ca/cacert.pem"], php)?;
+    baixar_para(c, "https://curl.se/ca/cacert.pem", &ca)?;
     let sess = home.join("php-sessions");
     fs::create_dir_all(&sess).map_err(|e| e.to_string())?;
     let exts: String = [
@@ -181,7 +200,11 @@ session.save_path=\"{sess}\"\ncurl.cainfo=\"{ca}\"\nopenssl.cafile=\"{ca}\"\nsen
     fs::write(php.join("php.ini"), ini).map_err(|e| e.to_string())
 }
 
+// Um download por vez: o 2º pedido espera o 1º terminar. A limpeza de temporários também olha daqui.
+pub static BAIXANDO: Mutex<()> = Mutex::new(());
+
 fn install_pkg(st: &App, c: &Cfg, p: &Pkg) -> Result<(), String> {
+    let _t = BAIXANDO.lock().unwrap_or_else(|e| e.into_inner());
     if pkg_installed(c, p) {
         return Ok(());
     }
@@ -190,11 +213,11 @@ fn install_pkg(st: &App, c: &Cfg, p: &Pkg) -> Result<(), String> {
     if p.dir.exists() && !phar && !ext && fs::read_dir(&p.dir).map(|mut d| d.next().is_some()).unwrap_or(false) {
         return Err(format!("A pasta {} já existe e está incompleta. Apague ou renomeie e tente de novo.", fwd(&p.dir)));
     }
-    let dl = st.home.join("tmp");
+    let dl = st.home.join("tmp").join("componente"); // só dele: a tmp também guarda a importação de uma pasta antiga
     let _ = fs::remove_dir_all(&dl);
     fs::create_dir_all(&dl).map_err(|e| e.to_string())?;
     let file = dl.join(p.url.rsplit('/').next().unwrap_or("download"));
-    run(c, CURL, &["-fL", "-A", "Mozilla/5.0", "-o", &file.to_string_lossy(), &p.url], &dl)?;
+    baixar(c, &["-fL", "-A", "Mozilla/5.0", "-o", &file.to_string_lossy(), &p.url], &dl)?;
     if let Some(esperado) = &p.sha256 {
         if sha256_de(&file).as_deref() != Some(esperado.to_ascii_lowercase().as_str()) {
             let _ = fs::remove_dir_all(&dl);
@@ -611,15 +634,17 @@ pub fn atualizacoes(st: State<App>) -> Vec<Atualizacao> {
 // Mesma série (10.6.x): a pasta de dados serve nas duas. Ligado, o MariaDB para, troca e liga de novo; se o novo não
 // subir, volta para o anterior.
 fn trocar_mariadb(st: &App, pasta: &str) -> Result<(), String> {
-    let mut c = load_cfg(&st.home);
-    let antiga = std::mem::replace(&mut c.mysql, pasta.to_string());
     let ligado = running(st, "mysql");
     if ligado {
         do_stop(st, "mysql");
     }
+    // lida depois da parada, que leva segundos: o que mudou nesse meio tempo (o Node ativo, por exemplo) fica
+    let mut c = load_cfg(&st.home);
+    let antiga = std::mem::replace(&mut c.mysql, pasta.to_string());
     save_cfg(&st.home, &c)?;
     if ligado {
         if let Err(e) = do_start(st, "mysql") {
+            c = load_cfg(&st.home);
             c.mysql = antiga;
             save_cfg(&st.home, &c)?;
             let _ = do_start(st, "mysql");
@@ -730,6 +755,75 @@ mod tests {
             ("node-v24.10.0-win-x64", "v24.10.0 · LTS Krypton", false),
         ]);
         assert!(ler_node("<html>", &[]).is_err());
+    }
+
+    #[test]
+    fn download_interrompido_nao_parece_pronto() {
+        let h = std::env::temp_dir().join(format!("elefante-teste-parcial-{}", std::process::id()));
+        fs::create_dir_all(&h).unwrap();
+        let (c, destino) = (Cfg::default(), h.join("x.dll"));
+        fs::write(h.join("origem"), "inteiro").unwrap();
+        // um servidor que promete 1000 bytes, manda 5, espera e fecha
+        let (fechar, espera) = std::sync::mpsc::channel::<()>();
+        let s = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let porta = s.local_addr().unwrap().port();
+        thread::spawn(move || {
+            use std::io::{Read, Write};
+            let (mut s, _) = s.accept().unwrap();
+            let _ = s.read(&mut [0; 4096]);
+            let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\nparte");
+            let _ = espera.recv();
+        });
+        thread::scope(|s| {
+            let t = s.spawn(|| baixar_para(&c, &format!("http://127.0.0.1:{porta}/x.dll"), &destino));
+            let inicio = Instant::now();
+            while !h.join("x.dll.parcial").exists() && inicio.elapsed() < Duration::from_secs(10) {
+                thread::sleep(Duration::from_millis(50));
+            }
+            let no_meio = (h.join("x.dll.parcial").exists(), destino.exists());
+            drop(fechar);
+            assert!(t.join().unwrap().is_err());
+            assert_eq!(no_meio, (true, false), "no meio do download, só o parcial existe");
+        });
+        assert_eq!(fs::read_dir(&h).unwrap().count(), 1, "só a origem: nem o destino nem o parcial");
+        baixar_para(&c, &format!("file:///{}", fwd(&h.join("origem"))), &destino).unwrap();
+        assert_eq!(fs::read_to_string(&destino).unwrap(), "inteiro");
+        let _ = fs::remove_dir_all(&h);
+    }
+
+    #[test]
+    fn downloads_juntos_terminam_e_nao_apagam_a_pasta_tmp_dos_outros() {
+        let h = std::env::temp_dir().join(format!("elefante-teste-downloads-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&h);
+        let dump = h.join("tmp/legacy-1/dumps/0-loja.sql"); // importação de uma pasta antiga em andamento
+        fs::create_dir_all(dump.parent().unwrap()).unwrap();
+        fs::write(&dump, "dump").unwrap();
+        let st = App::new(h.clone());
+        let c = Cfg { bin: fwd(&h.join("bin")), ..Cfg::default() };
+        let trava = BAIXANDO.lock().unwrap(); // outro download em andamento
+        let prontos = std::sync::Barrier::new(5);
+        thread::scope(|s| {
+            let pedidos = ["um", "dois", "tres", "quatro"]
+                .map(|id| {
+                    let origem = h.join(format!("{id}.phar"));
+                    fs::write(&origem, id).unwrap();
+                    let p = Pkg { id, label: id.into(), url: format!("file:///{}", fwd(&origem)), sha256: None, mb: 0, dir: h.join("bin").join(id), check: "", top: String::new() };
+                    let (st, c, prontos) = (&st, &c, &prontos);
+                    // `check` vazio = a própria pasta prova a instalação
+                    s.spawn(move || {
+                        prontos.wait();
+                        install_pkg(st, c, &p).map(|()| fs::read_to_string(p.dir.join(format!("{id}.phar"))).unwrap())
+                    })
+                });
+            prontos.wait(); // as quatro já estão rodando: sem a trava, um arquivo local termina bem antes disso
+            thread::sleep(Duration::from_secs(1));
+            assert!(!h.join("bin").exists(), "todos esperam o que está em andamento");
+            drop(trava);
+            let feitos = pedidos.map(|t| t.join().unwrap());
+            assert_eq!(feitos, ["um", "dois", "tres", "quatro"].map(|x| Ok(x.to_string())));
+        });
+        assert_eq!(fs::read_to_string(&dump).unwrap(), "dump");
+        let _ = fs::remove_dir_all(&h);
     }
 
     #[test]

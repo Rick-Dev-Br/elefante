@@ -2,6 +2,7 @@
 // Nunca toca em banco (mysql-data, postgres-data, redis-data, mailpit.db), certificados, config.json, procs.json nem backups:
 // só entra nas pastas listadas em alvos().
 use super::*;
+use std::sync::{MutexGuard, TryLockError};
 
 #[derive(Default)]
 struct Alvos {
@@ -93,6 +94,15 @@ fn exigir_parado(st: &App) -> Result<(), String> {
     Ok(())
 }
 
+// Segura os downloads enquanto limpa: a tmp e as .tmp-* da bin são deles.
+fn sem_download() -> Result<MutexGuard<'static, ()>, String> {
+    match components::BAIXANDO.try_lock() {
+        Ok(t) => Ok(t),
+        Err(TryLockError::Poisoned(e)) => Ok(e.into_inner()),
+        Err(TryLockError::WouldBlock) => Err("Uma instalação está em andamento e usa os temporários. Espere ela terminar e limpe de novo.".into()),
+    }
+}
+
 #[derive(Serialize)]
 pub struct Resumo {
     arquivos: usize,
@@ -103,6 +113,7 @@ pub struct Resumo {
 #[tauri::command(async)]
 pub fn limpeza_previa(st: State<App>) -> Result<Resumo, String> {
     exigir_parado(&st)?;
+    let _t = sem_download()?;
     let a = alvos(&st.home, &load_cfg(&st.home));
     Ok(Resumo { arquivos: a.arquivos.len(), tamanho: tamanho(bytes(&a.arquivos)) })
 }
@@ -111,6 +122,7 @@ pub fn limpeza_previa(st: State<App>) -> Result<Resumo, String> {
 #[tauri::command(async)]
 pub fn limpeza_executar(st: State<App>) -> Result<String, String> {
     exigir_parado(&st)?;
+    let _t = sem_download()?;
     let (n, b, ficou) = limpar(&alvos(&st.home, &load_cfg(&st.home)));
     let mut msg = if n == 0 && ficou == 0 { "Já estava tudo limpo.".to_string() } else { format!("Limpeza feita: {n} arquivo(s), {} liberados.", tamanho(b)) };
     if ficou > 0 {
@@ -122,6 +134,12 @@ pub fn limpeza_executar(st: State<App>) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn limpeza_espera_a_instalacao_em_andamento() {
+        let _t = components::BAIXANDO.lock().unwrap();
+        assert!(sem_download().unwrap_err().contains("instalação está em andamento"));
+    }
 
     #[test]
     fn limpa_so_o_temporario_e_a_previa_bate_com_a_limpeza() {

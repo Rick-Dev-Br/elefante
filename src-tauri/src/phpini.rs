@@ -14,7 +14,7 @@ pub fn trocar_php(st: &App, c: &Cfg, v: &str) -> Result<(), String> {
     if !menu::versions(&Path::new(&c.bin).join("php")).iter().any(|n| n == v) {
         return Err(format!("O PHP {v} saiu da pasta bin. Atualize a tela e escolha outro."));
     }
-    let mut novo = c.clone();
+    let mut novo = load_cfg(&st.home); // lida de novo: o `c` pode ser de antes de um download, e desfaria o que mudou nele
     novo.php = v.to_string();
     save_cfg(&st.home, &novo)?;
     do_reload(st) // se o servidor web estiver rodando, reinicia já com o PHP novo
@@ -269,6 +269,20 @@ pub fn php_aplicar(st: State<App>, ligadas: Vec<String>, limites: HashMap<String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trocar_o_php_mantem_o_que_mudou_na_config_durante_o_download() {
+        let h = std::env::temp_dir().join(format!("elefante-teste-trocar-php-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&h);
+        fs::create_dir_all(h.join("bin/php/php-novo")).unwrap();
+        let st = App::new(h.clone());
+        let antes = Cfg { bin: fwd(&h.join("bin")), node: "node-velho".into(), ..Cfg::default() };
+        save_cfg(&h, &Cfg { node: "node-novo".into(), ..antes.clone() }).unwrap(); // o Node atualizou enquanto o PHP baixava
+        trocar_php(&st, &antes, "php-novo").unwrap();
+        let c = load_cfg(&h);
+        assert_eq!((c.php.as_str(), c.node.as_str()), ("php-novo", "node-novo"));
+        let _ = fs::remove_dir_all(&h);
+    }
 
     #[test]
     fn le_todas_as_formas_de_extensao() {
