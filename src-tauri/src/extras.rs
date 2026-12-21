@@ -194,9 +194,9 @@ pub fn adminer_url(st: &App) -> Result<String, String> {
     if !Path::new(&c.bin).join("adminer").join("index.php").is_file() {
         return Err("O Adminer ainda não está na bin. Instale em Ajustes → Componentes e abra de novo.".into());
     }
-    let porta = if running(st, "apache") {
+    let porta = if let Some(c) = no_ar(st, "apache") {
         c.http_port
-    } else if running(st, "nginx") {
+    } else if let Some(c) = no_ar(st, "nginx") {
         c.nginx_http_port
     } else {
         return Err("O Adminer abre pelo Apache ou pelo Nginx. Ligue um deles no Painel e abra de novo.".into());

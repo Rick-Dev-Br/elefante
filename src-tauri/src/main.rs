@@ -46,6 +46,7 @@ const PHP_CGI_APACHE: u16 = 9124; // php-cgi do Apache com PHP NTS: o dele, para
 // ponytail: até 30 versões diferentes ao mesmo tempo; passou disso, as portas do Nginx encostam nas do Apache
 const PHP_CGI_SITES: u16 = 9130;
 const PHP_CGI_SITES_APACHE: u16 = 9160;
+const PHP_CGI_FILHOS: &str = "4"; // pedidos que cada php-cgi atende ao mesmo tempo
 // Onde um serviço escuta: só esta máquina, ou todas as placas de rede (abre para outros aparelhos da rede).
 // IP de uma placa (ex.: 192.168.0.10) fica de fora: o Elefante e os .env dos projetos conectam em 127.0.0.1.
 const ENDERECOS: [&str; 2] = ["127.0.0.1", "0.0.0.0"];
@@ -155,14 +156,14 @@ impl Default for Cfg {
 struct App {
     home: PathBuf,
     procs: Mutex<HashMap<String, Child>>, // serviços ("apache"...) e processos do painel ("proc:<id>")
-    sites_sig: Mutex<String>,             // sites usados na última geração dos vhosts (p/ detectar pasta nova)
     caidos: Mutex<Vec<String>>,           // quem parou sem ninguém pedir; o menu::watch avisa
     iniciando: Mutex<HashSet<String>>,    // serviços subindo agora (a bandeja e a janela podem pedir juntas)
+    subiu_com: Mutex<HashMap<String, (Cfg, String)>>, // config e sites com que cada serviço subiu: os dois podem mudar com ele no ar
 }
 
 impl App {
     fn new(home: PathBuf) -> Self {
-        App { home, procs: Mutex::default(), sites_sig: Mutex::default(), caidos: Mutex::default(), iniciando: Mutex::default() }
+        App { home, procs: Mutex::default(), caidos: Mutex::default(), iniciando: Mutex::default(), subiu_com: Mutex::default() }
     }
 }
 
@@ -296,6 +297,13 @@ fn urls_do_site(c: &Cfg, name: &str) -> (String, String) {
     let port = if http == 80 { String::new() } else { format!(":{http}") };
     let sport = if https == 443 { String::new() } else { format!(":{https}") };
     (format!("http://{name}.{}{port}", c.domain), format!("https://{name}.{}{sport}", c.domain))
+}
+
+// Nomes que abrem o site padrão (a pasta de todos os sites), em expressão regular: localhost ou o nome do PC (sem
+// ponto), um IP e o próprio domínio. Uma página da internet que aponta o nome dela para 127.0.0.1 (DNS rebinding) chega
+// com um nome com ponto, e leria a lista e os arquivos dos projetos.
+fn nomes_do_padrao(c: &Cfg) -> String {
+    format!(r"[a-z0-9_-]+|[0-9.]+|\[[0-9a-f:]+\]|{}", c.domain.replace('.', r"\."))
 }
 
 // O nome do proxy vira endereço (nome.lvh.me) e linha de config: minúsculas, números e hífen, sem hífen nas pontas.
@@ -520,7 +528,7 @@ fn log_php_cgi(logs: &Path, id: &str) -> PathBuf {
     logs.join(format!("{}.out", id.replace(':', "-")))
 }
 
-// ponytail: 1 php-cgi atende 1 requisição por vez; se ele cair, o servidor responde 502/503 até reiniciar
+// ponytail: PHP_CGI_FILHOS pedidos por vez em cada versão; aumente lá se um projeto precisar de mais
 fn subir_php_cgi(st: &App, c: &Cfg, logs: &Path, id: &str, pasta: &str, porta: u16) -> Result<(), String> {
     let php = Path::new(&c.bin).join("php").join(pasta);
     if !php.join("php-cgi.exe").exists() {
@@ -529,6 +537,7 @@ fn subir_php_cgi(st: &App, c: &Cfg, logs: &Path, id: &str, pasta: &str, porta: u
     let mut cgi = Command::new(php.join("php-cgi.exe"));
     cgi.arg("-b").arg(format!("127.0.0.1:{porta}")).arg("-c").arg(php.join("php.ini"));
     cgi.env("PHP_FCGI_MAX_REQUESTS", "0"); // sem isso ele encerra sozinho a cada 500 requisições
+    cgi.env("PHP_FCGI_CHILDREN", PHP_CGI_FILHOS); // com um só, um site que chama outro esperaria por ele mesmo
     cgi.env(SMTP_DO_SENDMAIL, smtp_mailpit(c));
     let ch = spawn(cgi, &log_php_cgi(logs, id), &[porta])?;
     st.procs.lock().unwrap().insert(id.to_string(), ch);
@@ -613,15 +622,11 @@ fn iniciar(st: &App, svc: &str) -> Result<(), String> {
     }
     let logs = st.home.join("logs");
     fs::create_dir_all(&logs).map_err(|e| e.to_string())?;
+    let sites = sites_signature(&c); // antes de gerar os arquivos: pasta criada durante a subida recarrega
     let child = match svc {
-        "nginx" => {
-            let ch = nginx::start(st, &c, &logs)?;
-            *st.sites_sig.lock().unwrap() = sites_signature(&c);
-            ch
-        }
+        "nginx" => nginx::start(st, &c, &logs)?,
         "apache" => {
             let conf = apache::write_apache(&st.home, &c)?;
-            *st.sites_sig.lock().unwrap() = sites_signature(&c);
             let root = Path::new(&c.bin).join("apache").join(&c.apache);
             subir_php_cgis(st, &c, &logs, "apache")?;
             let mut cmd = Command::new(root.join("bin/httpd.exe"));
@@ -723,6 +728,7 @@ fn iniciar(st: &App, svc: &str) -> Result<(), String> {
         }
         _ => return Err("serviço desconhecido".into()),
     };
+    st.subiu_com.lock().unwrap().insert(svc.to_string(), (c, sites)); // antes do processo: quem o acha no ar já acha a config dele
     st.procs.lock().unwrap().insert(svc.to_string(), child);
     Ok(())
 }
@@ -736,7 +742,8 @@ fn do_stop(st: &App, svc: &str) {
     // MariaDB e PostgreSQL: pede pra desligar direito. Com o Windows desligando, processo novo (mysqladmin, pg_ctl)
     // falha com 0xc0000142 e mostra erro, então aí encerra direto.
     if matches!(svc, "mysql" | "postgres") && !shutting_down() {
-        let c = load_cfg(&st.home);
+        // a porta e a pasta de quando ele subiu: pelas dos Ajustes, o pedido não chegaria nele (ou chegaria em outro)
+        let c = st.subiu_com.lock().unwrap().remove(svc).map_or_else(|| load_cfg(&st.home), |(c, _)| c);
         let desligar = if svc == "mysql" {
             let admin = Path::new(&c.bin).join("mysql").join(&c.mysql).join("bin/mysqladmin.exe");
             Some((admin, vec!["-uroot".to_string(), "-h127.0.0.1".into(), format!("-P{}", c.mysql_port), "shutdown".into()]))
@@ -788,6 +795,17 @@ fn running(st: &App, svc: &str) -> bool {
         st.caidos.lock().unwrap().push(svc.to_string()); // do_stop tira do mapa antes: parar de propósito nunca chega aqui
     }
     false
+}
+
+// A config com que o serviço subiu, enquanto ele estiver no ar. As portas salvas nos Ajustes só valem na próxima subida:
+// até lá, nelas pode estar outro programa.
+fn no_ar(st: &App, svc: &str) -> Option<Cfg> {
+    if running(st, svc) { st.subiu_com.lock().unwrap().get(svc).map(|(c, _)| c.clone()) } else { None }
+}
+
+// O Apache ou o Nginx no ar ainda está com os sites de antes? `agora` é a assinatura dos sites salvos.
+fn sites_mudaram(st: &App, agora: &str) -> bool {
+    ["apache", "nginx"].iter().any(|w| running(st, w) && st.subiu_com.lock().unwrap().get(*w).is_some_and(|(_, sites)| sites != agora))
 }
 
 // Texto do aviso quando algo para sozinho, com o fim do log de quem parou.
@@ -1953,6 +1971,95 @@ mod tests {
             .unwrap();
         assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
         let _ = fs::remove_dir_all(&h);
+    }
+
+    // Código da resposta e corpo de um GET em 127.0.0.1, com o Host escolhido.
+    fn pedir(porta: u16, host: &str, caminho: &str) -> (u16, String) {
+        use std::io::Write;
+        let mut s = TcpStream::connect(("127.0.0.1", porta)).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+        write!(s, "GET {caminho} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n").unwrap();
+        let mut b = Vec::new();
+        s.read_to_end(&mut b).unwrap();
+        let t = String::from_utf8_lossy(&b).into_owned();
+        (t.split_whitespace().nth(1).unwrap().parse().unwrap(), t)
+    }
+
+    // App de teste com a C:/elefante/bin, dados e www numa pasta nova e portas livres.
+    fn app_real(nome: &str) -> (App, Cfg) {
+        let h = tmp(nome);
+        let c = Cfg {
+            bin: "C:/elefante/bin".into(),
+            www: fwd(&h.join("www")),
+            apache: menu::versions(Path::new("C:/elefante/bin/apache")).pop().unwrap(),
+            php: menu::versions(Path::new("C:/elefante/bin/php")).into_iter().filter(|v| v.starts_with("php-8.4")).last().unwrap(),
+            http_port: porta_sobrando(),
+            https_port: porta_sobrando(),
+            nginx_http_port: porta_sobrando(),
+            nginx_https_port: porta_sobrando(),
+            mysql_port: porta_sobrando(),
+            ..Cfg::default()
+        };
+        fs::create_dir_all(h.join("www/loja")).unwrap();
+        fs::write(h.join("www/loja/composer.json"), "segredo-do-projeto").unwrap();
+        fs::write(h.join("www/loja/.env"), "segredo-do-projeto").unwrap();
+        fs::write(h.join("www/loja/.htaccess"), "Require all granted\nRewriteEngine On\nRewriteRule ^nada$ - [L]\n").unwrap(); // o do projeto não abre nada
+        fs::write(h.join("www/loja/lento.php"), "<?php touch(__DIR__.'/filho-'.getmypid()); for ($i = 0; $i < 100 && count(glob(__DIR__.'/filho-*')) < 4; $i++) usleep(100000); echo $i < 100 ? 'PRONTO' : 'SOZINHO';").unwrap(); // só responde com 4 php-cgi atendendo ao mesmo tempo
+        save_cfg(&h, &c).unwrap();
+        (App::new(h), c)
+    }
+
+    fn so_nome_local_abre_o_site_padrao(porta: u16, https: u16) {
+        for host in ["evil.example", "evil.example:80", "localhost.evil.example", "1.2.3.4.evil.example", "naoexiste.lvh.me"] {
+            for caminho in ["/", "/loja/composer.json", "/loja/lento.php"] {
+                let (codigo, t) = pedir(porta, host, caminho);
+                assert!(codigo == 403 && !t.contains("segredo-do-projeto") && !t.contains("loja"), "{host}{caminho}: {t}");
+            }
+        }
+        for host in ["localhost", "LOCALHOST:8080", "127.0.0.1", "[::1]:80", "192.168.0.10:8080", "meu-pc", "lvh.me"] {
+            let (codigo, t) = pedir(porta, host, "/loja/composer.json");
+            assert!(codigo == 200 && t.contains("segredo-do-projeto"), "{host}: {t}");
+        }
+        assert_eq!(pedir(porta, "loja.lvh.me", "/composer.json").0, 200, "o site pelo endereço dele");
+        assert_eq!(pedir(porta, "localhost", "/loja/.env").0, 403, "o .env segue barrado no site padrão");
+        for (host, abre) in [("evil.example", false), ("naoexiste.lvh.me", false), ("localhost", true)] {
+            // pelo --resolve o nome vai também no TLS, como no navegador
+            let url = format!("https://{host}:{https}/loja/composer.json");
+            let r = Command::new("curl.exe").args(["-sk", "-m", "30", "-w", " %{http_code}", "--resolve", &format!("{host}:{https}:127.0.0.1"), &url]).output().unwrap();
+            let t = String::from_utf8_lossy(&r.stdout);
+            assert!(t.ends_with(if abre { " 200" } else { " 403" }) && t.contains("segredo-do-projeto") == abre, "{host} no HTTPS: {t}");
+        }
+    }
+
+    #[test]
+    #[ignore = "sobe o Apache da C:/elefante/bin em porta livre: rode `cargo test servico_real -- --ignored`"]
+    fn servico_real_apache_recusa_nome_de_fora() {
+        let (a, c) = app_real("real-apache");
+        do_start(&a, "apache").unwrap();
+        so_nome_local_abre_o_site_padrao(c.http_port, c.https_port);
+        do_stop(&a, "apache");
+        let _ = fs::remove_dir_all(&a.home);
+    }
+
+    #[test]
+    #[ignore = "sobe o Nginx da C:/elefante/bin em porta livre: rode `cargo test servico_real -- --ignored`"]
+    fn servico_real_nginx_recusa_nome_de_fora_e_o_php_atende_varios_juntos() {
+        let (a, c) = app_real("real-nginx");
+        do_start(&a, "nginx").unwrap();
+        so_nome_local_abre_o_site_padrao(c.nginx_http_port, c.nginx_https_port);
+        let pedidos: Vec<_> = (0..4).map(|_| thread::spawn(move || pedir(c.nginx_http_port, "loja.lvh.me", "/lento.php"))).collect();
+        for p in pedidos {
+            let (codigo, t) = p.join().unwrap();
+            assert!(codigo == 200 && t.contains("PRONTO"), "{t}");
+        }
+        let filhos: Vec<String> = fs::read_dir(a.home.join("www/loja")).unwrap().flatten().filter_map(|e| Some(e.file_name().to_str()?.strip_prefix("filho-")?.to_string())).collect();
+        assert_eq!(filhos.len(), 4);
+        let vivo = |pid: &String| extras::run_text("tasklist", &["/NH", "/FI", &format!("PID eq {pid}")]).contains("php-cgi");
+        assert!(filhos.iter().all(vivo));
+        do_stop(&a, "nginx");
+        assert!(!filhos.iter().any(vivo), "parar o Nginx encerra os filhos do php-cgi");
+        assert!(!in_use(PHP_CGI), "parar o Nginx encerra o php-cgi e os filhos dele");
+        let _ = fs::remove_dir_all(&a.home);
     }
 
     #[test]

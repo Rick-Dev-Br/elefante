@@ -129,6 +129,12 @@ As ações por banco (copiar, apagar, restaurar, backup automático e registro d
 cd src-tauri && cargo test bancos_real -- --ignored
 ```
 
+E os serviços (nome de site desconhecido recusado, pedidos simultâneos no `php-cgi`, MariaDB desligado direito depois de trocar a porta), com o Apache, o Nginx, o PHP 8.4 e o MariaDB de `C:\elefante\bin` em portas livres. Rode com o Nginx do Elefante parado:
+
+```bash
+cd src-tauri && cargo test servico_real -- --ignored --test-threads=1
+```
+
 ## ⚙️ Configuração
 
 Na primeira execução é criado um `config.json` na pasta de dados do app (`%APPDATA%\dev.elefante.app`). Os principais campos:

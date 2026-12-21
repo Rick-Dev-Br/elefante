@@ -23,14 +23,16 @@ pub fn ensure_cert(home: &Path, c: &Cfg, apache_root: &Path) -> Result<(String, 
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let ossl = apache_root.join("bin/openssl.exe");
     let cnf = dir.join("openssl.cnf");
-    fs::write(&cnf, "[req]\ndistinguished_name=dn\nprompt=no\n[dn]\nCN=localhost\n").map_err(|e| e.to_string())?;
+    // as extensões da CA vão aqui, e não por -addext: o OpenSSL 1.0.2 (Apache 2.4.38) não tem essa opção, e há
+    // openssl.exe que trava com ela depois de gravar o arquivo
+    let ca_ext = "[ca]\nbasicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\nsubjectKeyIdentifier=hash\n";
+    fs::write(&cnf, format!("[req]\ndistinguished_name=dn\nprompt=no\n[dn]\nCN=localhost\n{ca_ext}")).map_err(|e| e.to_string())?;
     let p = |n: &str| dir.join(n).to_string_lossy().to_string();
 
     if !dir.join("ca.crt").exists() {
         openssl(&ossl, &cnf, &[
             "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", &p("ca.key"), "-out", &p("ca.crt"),
-            "-days", "3650", "-subj", "/CN=Elefante Local CA",
-            "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,keyCertSign,cRLSign",
+            "-days", "3650", "-subj", "/CN=Elefante Local CA", "-extensions", "ca",
         ])?;
     }
     let mut hosts = vec!["localhost".to_string(), c.domain.clone(), format!("*.{}", c.domain)];
@@ -233,8 +235,10 @@ Include "{dir}/sites/*.conf"
         }
         s
     };
+    // pelo rewrite, e não por Require: um Require aqui valeria no lugar das regras gerais que barram o .env e o .git
+    let so_nome_local = format!("  RewriteEngine On\n  RewriteCond %{{HTTP_HOST}} \"!^({})(:[0-9]+)?$\" [NC]\n  RewriteRule ^ - [F]\n", nomes_do_padrao(c));
     // o Adminer só no localhost: nos sites dos projetos, uma rota /adminer continua sendo do projeto
-    let localhost = vhost("localhost", &pasta(&c.www.replace('\\', "/"))).replace("</VirtualHost>", &format!("{}</VirtualHost>", conf_adminer(c)));
+    let localhost = vhost("localhost", &(so_nome_local + &pasta(&c.www.replace('\\', "/")))).replace("</VirtualHost>", &format!("{}</VirtualHost>", conf_adminer(c)));
     fs::write(sites_dir.join("00-default.conf"), localhost)
         .map_err(|e| e.to_string())?;
     // site com PHP próprio: o php-cgi da versão dele (php_cgis)

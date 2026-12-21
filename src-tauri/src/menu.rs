@@ -388,7 +388,7 @@ pub fn watch(app: AppHandle) {
             // Só age quando a lista ficou igual em 2 ciclos seguidos, p/ não reiniciar no meio de uma cópia.
             if running(&st, "apache") || running(&st, "nginx") {
                 let agora = sites_signature(&c);
-                if agora != *st.sites_sig.lock().unwrap() {
+                if sites_mudaram(&st, &agora) {
                     if agora == visto {
                         if let Err(e) = do_reload(&st) {
                             erro(&app, &e);

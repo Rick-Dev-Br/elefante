@@ -86,7 +86,8 @@ pub fn write_nginx(home: &Path, c: &Cfg) -> Result<PathBuf, String> {
 "#
         )
     };
-    fs::write(sites_dir.join("00-default.conf"), server("localhost", &c.www.replace('\\', "/"), " default_server", &adminer, PHP_CGI))
+    let so_nome_local = format!("  if ($host !~* \"^({})$\") {{ return 403; }}\n", nomes_do_padrao(c));
+    fs::write(sites_dir.join("00-default.conf"), server("localhost", &c.www.replace('\\', "/"), " default_server", &(so_nome_local + &adminer), PHP_CGI))
         .map_err(|e| e.to_string())?;
     // site com PHP próprio: o php-cgi da versão dele (php_cgis)
     let extras = php_extras(c);

@@ -19,6 +19,22 @@ pub fn link(st: &App) -> Option<(String, String)> {
     if running(st, "ngrok") { LINK.lock().unwrap().clone() } else { None }
 }
 
+// A porta e o Host que o servidor web no ar conhece: ele segue com o domínio e os sites de quando subiu. Com os salvos nos
+// Ajustes, que são os da tela, o mesmo endereço pode ser de outro site, e o mesmo nome, de outra pasta.
+fn destino(st: &App, site: &str) -> Result<(u16, String), String> {
+    if sites_mudaram(st, &sites_signature(&load_cfg(&st.home))) {
+        return Err("A lista de sites acabou de mudar, e o servidor ainda vai recarregar. Espere alguns segundos e compartilhe de novo.".into());
+    }
+    let (porta, c) = no_ar(st, "apache")
+        .map(|c| (c.http_port, c))
+        .or_else(|| no_ar(st, "nginx").map(|c| (c.nginx_http_port, c)))
+        .ok_or("O link abre o site pelo Apache ou pelo Nginx. Ligue um deles no Painel e tente de novo.")?;
+    if !nomes_dos_sites(&c).iter().any(|n| n == site) {
+        return Err("Esse site saiu da lista. Atualize a tela e tente de novo.".into());
+    }
+    Ok((porta, format!("{site}.{}", c.domain)))
+}
+
 #[tauri::command(async)]
 pub fn compartilhar(st: State<App>, site: String) -> Result<String, String> {
     let c = load_cfg(&st.home);
@@ -26,23 +42,14 @@ pub fn compartilhar(st: State<App>, site: String) -> Result<String, String> {
     if !exe.is_file() {
         return Err("Para compartilhar, instale o ngrok em Ajustes → Componentes e tente de novo.".into());
     }
-    if !nomes_dos_sites(&c).contains(&site) {
-        return Err("Esse site saiu da lista. Atualize a tela e tente de novo.".into());
-    }
-    let porta = if running(&st, "apache") {
-        c.http_port
-    } else if running(&st, "nginx") {
-        c.nginx_http_port
-    } else {
-        return Err("O link abre o site pelo Apache ou pelo Nginx. Ligue um deles no Painel e tente de novo.".into());
-    };
+    let (porta, host) = destino(&st, &site)?;
     do_stop(&st, "ngrok");
     let logs = st.home.join("logs");
     fs::create_dir_all(&logs).map_err(|e| e.to_string())?;
     let log = logs.join("ngrok.log");
     // o Host do site faz o Apache ou o Nginx achar o vhost certo
     let mut cmd = Command::new(exe);
-    cmd.args(["http", &format!("127.0.0.1:{porta}"), &format!("--host-header={site}.{}", c.domain), "--log", "stdout", "--log-format", "json"]);
+    cmd.args(["http", &format!("127.0.0.1:{porta}"), &format!("--host-header={host}"), "--log", "stdout", "--log-format", "json"]);
     let mut ch = lancar(cmd, &log)?;
     let inicio = Instant::now();
     loop {
@@ -74,6 +81,53 @@ pub fn compartilhar_parar(st: State<App>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // O servidor no ar só conhece os sites de quando subiu: com outros nos Ajustes ou no disco, o link abriria o errado.
+    #[test]
+    fn compartilha_so_o_site_que_o_servidor_no_ar_conhece() {
+        let h = std::env::temp_dir().join(format!("elefante-teste-ngrok-{}", std::process::id()));
+        for s in ["www/loja", "www/loja.dev", "outra/loja"] {
+            fs::create_dir_all(h.join(s)).unwrap();
+        }
+        let porta = TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
+        let c = Cfg { bin: fwd(&h.join("bin")), www: fwd(&h.join("www")), http_port: 8081, nginx_http_port: porta, ssl: false, proxies: [("app".to_string(), 5173)].into(), ..Cfg::default() };
+        let st = App::new(h.clone());
+        // "loja" + o domínio novo é o endereço do site loja.dev no servidor ligado
+        let salva = Cfg { domain: "dev.lvh.me".into(), http_port: 80, ..c.clone() };
+        save_cfg(&h, &salva).unwrap();
+        assert!(destino(&st, "loja").unwrap_err().contains("Ligue um deles"));
+
+        let subiu = |svc: &str, c: &Cfg| {
+            let no_ar = Command::new("ping").args(["-n", "30", "127.0.0.1"]).creation_flags(NO_WINDOW).stdout(Stdio::null()).spawn().unwrap();
+            st.subiu_com.lock().unwrap().insert(svc.into(), (c.clone(), sites_signature(c)));
+            st.procs.lock().unwrap().insert(svc.into(), no_ar);
+        };
+        subiu("apache", &c);
+        let r = (destino(&st, "loja"), destino(&st, "sumiu"), destino(&st, "app"));
+
+        save_cfg(&h, &Cfg { www: fwd(&h.join("outra")), ..salva.clone() }).unwrap();
+        let outra_pasta = destino(&st, "loja"); // a tela já mostra a loja da pasta nova
+        save_cfg(&h, &salva).unwrap();
+        fs::create_dir_all(h.join("www/app")).unwrap(); // pasta com o nome do proxy
+        let pasta_nova = destino(&st, "app");
+        let nginx = do_start(&st, "nginx"); // falha: não está instalado na bin do teste
+        let nginx_falhou = destino(&st, "app");
+        subiu("nginx", &salva); // já com a pasta nova; o Apache, que o link usa, segue com o proxy
+        let nginx_subiu = destino(&st, "app");
+        for mut p in std::mem::take(&mut *st.procs.lock().unwrap()).into_values() {
+            jobs::encerrar(&mut p);
+        }
+        let _ = fs::remove_dir_all(&h);
+        assert_eq!(r.0, Ok((8081, "loja.lvh.me".into())));
+        assert!(r.1.unwrap_err().contains("saiu da lista"));
+        assert_eq!(r.2, Ok((8081, "app.lvh.me".into())));
+        assert!(nginx.is_err());
+        let abriria_o_errado: Vec<_> = [("outra pasta", outra_pasta), ("pasta nova", pasta_nova), ("o Nginx falhou", nginx_falhou), ("o Nginx subiu", nginx_subiu)]
+            .into_iter()
+            .filter(|(_, r)| !r.as_ref().is_err_and(|e| e.contains("acabou de mudar")))
+            .collect();
+        assert!(abriria_o_errado.is_empty(), "{abriria_o_errado:?}");
+    }
 
     #[test]
     fn link_sai_da_linha_do_tunel_no_log_json() {
