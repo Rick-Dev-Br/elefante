@@ -3,7 +3,15 @@
 // `ngrok config add-authtoken`; o Elefante não lê.
 use super::*;
 
-static LINK: Mutex<Option<(String, String)>> = Mutex::new(None); // (site, link público)
+// O túnel manda para a porta e o Host de quando abriu.
+struct Tunel {
+    site: String,
+    link: String,
+    svc: &'static str,
+    porta: u16,
+    host: String,
+}
+static TUNEL: Mutex<Option<Tunel>> = Mutex::new(None);
 const ESPERA_LINK: Duration = Duration::from_secs(20);
 const SEM_CONTA: &str = "O ngrok pede uma conta grátis. Crie em dashboard.ngrok.com, copie o authtoken e rode no Terminal do Elefante: ngrok config add-authtoken <seu token>. Depois compartilhe de novo.";
 
@@ -16,23 +24,42 @@ fn link_no_log(log: &str) -> Option<String> {
 
 // (site, link) enquanto o ngrok estiver no ar.
 pub fn link(st: &App) -> Option<(String, String)> {
-    if running(st, "ngrok") { LINK.lock().unwrap().clone() } else { None }
+    if running(st, "ngrok") { TUNEL.lock().unwrap().as_ref().map(|t| (t.site.clone(), t.link.clone())) } else { None }
+}
+
+fn porta_web(svc: &str, c: &Cfg) -> u16 {
+    if svc == "apache" { c.http_port } else { c.nginx_http_port }
+}
+
+// Servidor do túnel parado, ou de volta em outra porta ou domínio: o link público entregaria o que ocupar a porta antiga.
+pub fn conferir(st: &App) {
+    if !running(st, "ngrok") {
+        return;
+    }
+    let vale = TUNEL.lock().unwrap().as_ref().is_some_and(|t| {
+        no_ar(st, t.svc).is_some_and(|c| porta_web(t.svc, &c) == t.porta && format!("{}.{}", t.site, c.domain) == t.host)
+    });
+    if !vale {
+        do_stop(st, "ngrok");
+        *TUNEL.lock().unwrap() = None;
+        extras::registrar(&st.home, "ngrok: link desligado, o servidor do site parou ou mudou de porta");
+    }
 }
 
 // A porta e o Host que o servidor web no ar conhece: ele segue com o domínio e os sites de quando subiu. Com os salvos nos
 // Ajustes, que são os da tela, o mesmo endereço pode ser de outro site, e o mesmo nome, de outra pasta.
-fn destino(st: &App, site: &str) -> Result<(u16, String), String> {
+fn destino(st: &App, site: &str) -> Result<(&'static str, u16, String), String> {
     if sites_mudaram(st, &sites_signature(&load_cfg(&st.home))) {
         return Err("A lista de sites acabou de mudar, e o servidor ainda vai recarregar. Espere alguns segundos e compartilhe de novo.".into());
     }
-    let (porta, c) = no_ar(st, "apache")
-        .map(|c| (c.http_port, c))
-        .or_else(|| no_ar(st, "nginx").map(|c| (c.nginx_http_port, c)))
+    let (svc, c) = ["apache", "nginx"]
+        .into_iter()
+        .find_map(|w| no_ar(st, w).map(|c| (w, c)))
         .ok_or("O link abre o site pelo Apache ou pelo Nginx. Ligue um deles no Painel e tente de novo.")?;
     if !nomes_dos_sites(&c).iter().any(|n| n == site) {
         return Err("Esse site saiu da lista. Atualize a tela e tente de novo.".into());
     }
-    Ok((porta, format!("{site}.{}", c.domain)))
+    Ok((svc, porta_web(svc, &c), format!("{site}.{}", c.domain)))
 }
 
 #[tauri::command(async)]
@@ -42,7 +69,7 @@ pub fn compartilhar(st: State<App>, site: String) -> Result<String, String> {
     if !exe.is_file() {
         return Err("Para compartilhar, instale o ngrok em Ajustes → Componentes e tente de novo.".into());
     }
-    let (porta, host) = destino(&st, &site)?;
+    let (svc, porta, host) = destino(&st, &site)?;
     do_stop(&st, "ngrok");
     let logs = st.home.join("logs");
     fs::create_dir_all(&logs).map_err(|e| e.to_string())?;
@@ -55,7 +82,7 @@ pub fn compartilhar(st: State<App>, site: String) -> Result<String, String> {
     loop {
         let texto = fs::read_to_string(&log).unwrap_or_default();
         if let Some(url) = link_no_log(&texto) {
-            *LINK.lock().unwrap() = Some((site.clone(), url.clone()));
+            *TUNEL.lock().unwrap() = Some(Tunel { site: site.clone(), link: url.clone(), svc, porta, host });
             st.procs.lock().unwrap().insert("ngrok".into(), ch);
             extras::registrar(&st.home, &format!("ngrok: {site} compartilhado"));
             return Ok(url);
@@ -74,7 +101,7 @@ pub fn compartilhar(st: State<App>, site: String) -> Result<String, String> {
 #[tauri::command(async)]
 pub fn compartilhar_parar(st: State<App>) -> String {
     do_stop(&st, "ngrok");
-    *LINK.lock().unwrap() = None;
+    *TUNEL.lock().unwrap() = None;
     "O link público foi desligado.".into()
 }
 
@@ -118,15 +145,46 @@ mod tests {
             jobs::encerrar(&mut p);
         }
         let _ = fs::remove_dir_all(&h);
-        assert_eq!(r.0, Ok((8081, "loja.lvh.me".into())));
+        assert_eq!(r.0, Ok(("apache", 8081, "loja.lvh.me".into())));
         assert!(r.1.unwrap_err().contains("saiu da lista"));
-        assert_eq!(r.2, Ok((8081, "app.lvh.me".into())));
+        assert_eq!(r.2, Ok(("apache", 8081, "app.lvh.me".into())));
         assert!(nginx.is_err());
         let abriria_o_errado: Vec<_> = [("outra pasta", outra_pasta), ("pasta nova", pasta_nova), ("o Nginx falhou", nginx_falhou), ("o Nginx subiu", nginx_subiu)]
             .into_iter()
             .filter(|(_, r)| !r.as_ref().is_err_and(|e| e.contains("acabou de mudar")))
             .collect();
         assert!(abriria_o_errado.is_empty(), "{abriria_o_errado:?}");
+    }
+
+    #[test]
+    fn link_cai_quando_o_servidor_dele_para_ou_volta_em_outra_porta() {
+        let h = std::env::temp_dir().join(format!("elefante-teste-ngrok-cai-{}", std::process::id()));
+        let st = App::new(h.clone());
+        let c = Cfg { http_port: 8081, ..Cfg::default() };
+        let ligar = |svc: &str| {
+            let p = Command::new("ping").args(["-n", "30", "127.0.0.1"]).creation_flags(NO_WINDOW).stdout(Stdio::null()).spawn().unwrap();
+            st.procs.lock().unwrap().insert(svc.into(), p);
+        };
+        let abrir = |porta: u16| {
+            st.subiu_com.lock().unwrap().insert("apache".into(), (Cfg { http_port: porta, ..c.clone() }, String::new()));
+            ligar("ngrok");
+            *TUNEL.lock().unwrap() = Some(Tunel { site: "loja".into(), link: "https://x.ngrok-free.app".into(), svc: "apache", porta: 8081, host: "loja.lvh.me".into() });
+        };
+        ligar("apache");
+        abrir(8081);
+        conferir(&st);
+        let mesma_porta = link(&st).is_some();
+        st.subiu_com.lock().unwrap().insert("apache".into(), (Cfg { http_port: 8082, ..c.clone() }, String::new())); // recarregou com a porta nova
+        conferir(&st);
+        let outra_porta = link(&st).is_some();
+        abrir(8081);
+        do_stop(&st, "apache");
+        let parado = link(&st).is_some();
+        for mut p in std::mem::take(&mut *st.procs.lock().unwrap()).into_values() {
+            jobs::encerrar(&mut p);
+        }
+        let _ = fs::remove_dir_all(&h);
+        assert_eq!((mesma_porta, outra_porta, parado), (true, false, false));
     }
 
     #[test]

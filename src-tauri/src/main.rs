@@ -734,6 +734,13 @@ fn iniciar(st: &App, svc: &str) -> Result<(), String> {
 }
 
 fn do_stop(st: &App, svc: &str) {
+    parar(st, svc);
+    if matches!(svc, "apache" | "nginx") {
+        ngrok::conferir(st);
+    }
+}
+
+fn parar(st: &App, svc: &str) {
     // o PHP do servidor web (pelo nome, sem olhar o PHP ativo: ele pode ter trocado com o php-cgi ligado)
     parar_php_cgis(st, svc);
     let child = st.procs.lock().unwrap().remove(svc);
@@ -883,13 +890,15 @@ fn stop(st: State<App>, svc: String) {
 
 // Reescreve os sites a partir de www\ e reinicia o Apache e o Nginx que estiverem rodando.
 fn do_reload(st: &App) -> Result<(), String> {
+    let mut r = Ok(());
     for web in ["apache", "nginx"] {
-        if running(st, web) {
-            do_stop(st, web);
-            do_start(st, web)?;
+        if running(st, web) && r.is_ok() {
+            parar(st, web); // sem o do_stop: o link público segue se o servidor voltar na mesma porta
+            r = do_start(st, web);
         }
     }
-    Ok(())
+    ngrok::conferir(st);
+    r
 }
 
 #[tauri::command(async)]
