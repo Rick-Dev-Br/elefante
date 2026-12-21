@@ -846,9 +846,10 @@ $('newproc').addEventListener('submit', async (ev) => {
 });
 
 /* ---------- bancos ---------- */
+let dbServidor = ''; // de qual MariaDB é a lista na tela: apagar só vale nele
 async function loadDbs() {
   try {
-    const l = await invoke('db_list');
+    const { servidor, bancos: l } = await invoke('db_list'); dbServidor = servidor;
     $('dbs').innerHTML = l.length ? l.map((d) => `<div class="row-i"><div class="ico-tile">${ic('db')}</div><div class="grow"><b>${esc(d.name)}</b></div><span class="meta-r">${fmtMb(d.mb)}</span>` +
       `<button class="btn icon" data-db="backup" data-name="${esc(d.name)}" title="Salvar backup só deste banco" aria-label="Backup de ${esc(d.name)}">${ic('download')}</button>` +
       `<button class="btn icon" data-db="copiar" data-name="${esc(d.name)}" title="Copiar para um banco novo" aria-label="Copiar ${esc(d.name)}">${ic('copy')}</button>` +
@@ -885,7 +886,7 @@ function pedirTexto(lugar, { rotulo, valor = '', botao, perigo = false, campo = 
 const pedirConfirmacao = (lugar, o) => pedirTexto(lugar, { ...o, campo: false });
 $('dbs').addEventListener('click', async (ev) => {
   const b = ev.target.closest('[data-db]'); if (!b) return;
-  const db = b.dataset.name, row = b.closest('.row-i'), abaixo = (f) => row.after(f);
+  const db = b.dataset.name, servidor = dbServidor, row = b.closest('.row-i'), abaixo = (f) => row.after(f);
   if (b.dataset.db === 'backup') return dbAct(b, 'db_backup_um', { db });
   if (b.dataset.db === 'copiar') {
     const novo = await pedirTexto(abaixo, { rotulo: `Copiar ${db} para`, valor: `${db}_copia`, botao: 'Copiar' });
@@ -894,7 +895,7 @@ $('dbs').addEventListener('click', async (ev) => {
     const t = await pedirTexto(abaixo, { rotulo: `Para apagar, digite ${db}`, botao: 'Apagar', perigo: true });
     if (t === null) return;
     if (t !== db) return toast(`Para apagar, o nome precisa ser exatamente ${db}.`, 'err');
-    dbAct(b, 'db_apagar', { db });
+    dbAct(b, 'db_apagar', { servidor, db });
   }
 });
 $('db_novo').onclick = async (e) => {

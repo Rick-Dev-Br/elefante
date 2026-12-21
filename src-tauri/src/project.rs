@@ -47,11 +47,13 @@ fn url_git_ok(u: &str) -> bool {
 // Banco com o nome do projeto, se o MariaDB estiver no ar. Com `laravel`, o .env aponta pro MariaDB e pro Mailpit
 // do Elefante e as tabelas padrão são criadas. Devolve o texto do que aconteceu.
 fn banco_e_env(st: &App, c: &Cfg, name: &str, dir: &Path, laravel: bool) -> Result<String, String> {
+    let no_ar = dbtools::cfg_banco(st);
+    let c = &Cfg { mysql_port: no_ar.mysql_port, ..c.clone() };
     let db: String = name.chars().map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '_' }).collect();
     let mut msg = String::new();
     let mut db_ok = false;
     if running(st, "mysql") {
-        let mysql = Path::new(&c.bin).join("mysql").join(&c.mysql).join("bin/mysql.exe");
+        let mysql = Path::new(&no_ar.bin).join("mysql").join(&no_ar.mysql).join("bin/mysql.exe");
         let sql = format!("CREATE DATABASE IF NOT EXISTS `{db}` CHARACTER SET utf8mb4");
         let port = format!("--port={}", c.mysql_port);
         match run(c, &mysql.to_string_lossy(), &["--user=root", "--host=127.0.0.1", &port, "-e", &sql], dir) {
@@ -159,12 +161,12 @@ pub fn create_project(st: State<App>, kind: String, name: String, url: String) -
             run(&c, &git_exe(&c), &["clone", "--", url, &name], www).map_err(|e| format!("O clone parou. Confira o endereço e se você tem acesso ao repositório.\n{e}"))?;
         }
         "wordpress" => {
-            let tmp = st.home.join("tmp");
+            let _t = components::BAIXANDO.lock().unwrap_or_else(|e| e.into_inner());
+            let tmp = st.home.join("tmp").join("wordpress");
             let _ = fs::remove_dir_all(&tmp);
             fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
             let zip = tmp.join("wp.zip").to_string_lossy().to_string();
-            // curl.exe e tar.exe vêm com o Windows 10+
-            run(&c, "C:\\Windows\\System32\\curl.exe", &["-fL", "-o", &zip, "https://wordpress.org/latest.zip"], &tmp)?;
+            components::baixar(&c, &["-fL", "-o", &zip, "https://wordpress.org/latest.zip"], &tmp)?;
             run(&c, "C:\\Windows\\System32\\tar.exe", &["-xf", &zip, "-C", &tmp.to_string_lossy()], &tmp)?;
             // ponytail: rename não atravessa discos; se www ficar em outra unidade, trocar por cópia
             fs::rename(tmp.join("wordpress"), &dir).map_err(|e| format!("mover WordPress: {e}"))?;

@@ -49,10 +49,21 @@ fn nome_ok(d: &str) -> bool {
     !d.is_empty() && d.len() <= 64 && d.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
 }
 
+// A config com a porta e os programas do MariaDB que está no ar: com a porta trocada nos Ajustes, a salva pode ser a de
+// outro servidor.
+// Sem um iniciado pelo Elefante, vale a salva (um MariaDB de fora).
+pub fn cfg_banco(st: &App) -> Cfg {
+    let c = load_cfg(&st.home);
+    match no_ar(st, "mysql") {
+        Some(s) => Cfg { mysql_port: s.mysql_port, bin: s.bin, mysql: s.mysql, ..c },
+        None => c,
+    }
+}
+
 // Vale o MariaDB iniciado pelo Elefante ou qualquer um respondendo na porta configurada.
 fn precisa_mariadb(st: &App) -> Result<(), String> {
     // Nessa ordem: cada conexão de teste vira uma linha de aviso no log do MariaDB, e ele é o que o aviso de queda mostra.
-    if running(st, "mysql") || porta_aberta(load_cfg(&st.home).mysql_port) { Ok(()) } else { Err("Inicie o MariaDB primeiro.".into()) }
+    if running(st, "mysql") || porta_aberta(cfg_banco(st).mysql_port) { Ok(()) } else { Err("Inicie o MariaDB primeiro.".into()) }
 }
 
 // "InnoDB: ... The redo log was created with MariaDB 11.2.2" -> mensagem em português com as duas versões.
@@ -75,10 +86,24 @@ pub struct Db {
     mb: f64,
 }
 
+#[derive(Serialize)]
+pub struct Lista {
+    servidor: String, // volta no pedido de apagar
+    bancos: Vec<Db>,
+}
+
+// Qual MariaDB está respondendo: com dois na máquina, a mesma porta pode passar de um para o outro.
+const SERVIDOR: &str = "MD5(CONCAT_WS(' ', @@hostname, @@port, @@datadir))";
+
+fn servidor(c: &Cfg) -> Result<String, String> {
+    sql(c, c.mysql_port, &format!("SELECT {SERVIDOR}")).map(|s| s.trim().to_string())
+}
+
 #[tauri::command(async)]
-pub fn db_list(st: State<App>) -> Result<Vec<Db>, String> {
+pub fn db_list(st: State<App>) -> Result<Lista, String> {
     precisa_mariadb(&st)?;
-    let c = load_cfg(&st.home);
+    let c = cfg_banco(&st);
+    let servidor = servidor(&c)?;
     let nomes = user_dbs(&c, c.mysql_port)?;
     let tam = sql(&c, c.mysql_port, "SELECT table_schema, ROUND(SUM(data_length+index_length)/1024/1024,1) FROM information_schema.tables GROUP BY table_schema")?;
     let mut m: HashMap<String, f64> = HashMap::new();
@@ -87,7 +112,7 @@ pub fn db_list(st: State<App>) -> Result<Vec<Db>, String> {
             m.insert(n.to_string(), s.trim().parse().unwrap_or(0.0));
         }
     }
-    Ok(nomes.into_iter().map(|n| Db { mb: m.get(&n).copied().unwrap_or(0.0), name: n }).collect())
+    Ok(Lista { servidor, bancos: nomes.into_iter().map(|n| Db { mb: m.get(&n).copied().unwrap_or(0.0), name: n }).collect() })
 }
 
 // ---- backup ----
@@ -126,7 +151,7 @@ fn salvar_bancos(c: &Cfg, dbs: &[String], destino: &Path) -> Result<(), String> 
 #[tauri::command(async)]
 pub fn db_backup(st: State<App>) -> Result<String, String> {
     precisa_mariadb(&st)?;
-    let c = load_cfg(&st.home);
+    let c = cfg_banco(&st);
     let dbs = user_dbs(&c, c.mysql_port)?;
     if dbs.is_empty() {
         return Err("Não há bancos seus pra salvar (só os do sistema).".into());
@@ -147,7 +172,7 @@ fn banco_existe(c: &Cfg, d: &str) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn db_backup_um(st: State<App>, db: String) -> Result<String, String> {
     precisa_mariadb(&st)?;
-    let c = load_cfg(&st.home);
+    let c = cfg_banco(&st);
     banco_existe(&c, &db)?;
     let dir = Path::new(&c.backups).join(format!("db-{}", extras::stamp()));
     salvar_bancos(&c, std::slice::from_ref(&db), &dir)?;
@@ -287,7 +312,7 @@ pub fn vigiar_backup(app: AppHandle) {
     thread::spawn(move || loop {
         thread::sleep(Duration::from_secs(60)); // não pesa na abertura do app e dá tempo do MariaDB subir
         let st = app.state::<App>();
-        let c = load_cfg(&st.home);
+        let c = cfg_banco(&st);
         if !c.backup_auto || !running(&st, "mysql") || !precisa_automatico(Path::new(&c.backups)) {
             continue;
         }
@@ -313,7 +338,7 @@ fn validar_novo(c: &Cfg, db: &str) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn db_criar(st: State<App>, db: String) -> Result<String, String> {
     precisa_mariadb(&st)?;
-    let c = load_cfg(&st.home);
+    let c = cfg_banco(&st);
     validar_novo(&c, &db)?;
     sql(&c, c.mysql_port, &format!("CREATE DATABASE `{db}` CHARACTER SET utf8mb4"))?;
     Ok(format!("Banco '{db}' criado."))
@@ -329,7 +354,7 @@ fn aviso_de(app: &AppHandle) -> impl FnMut(u8) + Send + 'static {
 #[tauri::command(async)]
 pub fn db_copiar(app: AppHandle, st: State<App>, origem: String, novo: String) -> Result<String, String> {
     precisa_mariadb(&st)?;
-    let c = load_cfg(&st.home);
+    let c = cfg_banco(&st);
     banco_existe(&c, &origem)?;
     validar_novo(&c, &novo)?;
     let dir = st.home.join(format!("copia-{}", extras::stamp()));
@@ -340,20 +365,36 @@ pub fn db_copiar(app: AppHandle, st: State<App>, origem: String, novo: String) -
     r.map(|()| format!("'{origem}' copiado para '{novo}'."))
 }
 
-// Só apaga depois que o backup de segurança terminou. Devolve a pasta dele.
-fn apagar_com_backup(c: &Cfg, db: &str) -> Result<PathBuf, String> {
+fn outro_servidor(db: &str) -> String {
+    format!("O banco '{db}' continua aqui: quem responde agora é outro MariaDB, e não o da lista que estava na tela. Atualize a lista, confira e apague de novo.")
+}
+
+// Confere o servidor na mesma conexão do DROP: entre o backup e ele, a porta pode passar para outro MariaDB. O SELECT dá
+// o erro 1242 se for outro, e o mysql para no primeiro erro.
+fn apagar(c: &Cfg, da_lista: &str, db: &str) -> Result<(), String> {
+    let mut a = conn(c.mysql_port);
+    a.extend(["--skip-reconnect".to_string(), "-e".into()]);
+    a.push(format!("SELECT IF({SERVIDOR}='{}', 1, (SELECT 1 UNION SELECT 2)); DROP DATABASE `{}`", da_lista.replace('\'', ""), db.replace('`', "``")));
+    out(&bin(c, "mysql.exe"), &a).map(|_| ()).map_err(|e| if e.contains("ERROR 1242") { outro_servidor(db) } else { e })
+}
+
+// Só apaga no servidor da lista que a pessoa viu, e depois que o backup de segurança terminou. Devolve a pasta dele.
+fn apagar_com_backup(c: &Cfg, da_lista: &str, db: &str) -> Result<PathBuf, String> {
+    if servidor(c)? != da_lista {
+        return Err(outro_servidor(db));
+    }
     banco_existe(c, db)?;
     let dir = Path::new(&c.backups).join(format!("antes-de-apagar-{}-{}", nome_arquivo(db), extras::stamp()));
     salvar_bancos(c, &[db.to_string()], &dir).map_err(|e| format!("O banco '{db}' continua aqui, porque o backup de segurança parou antes de apagar.\n{e}"))?;
-    sql(c, c.mysql_port, &format!("DROP DATABASE `{}`", db.replace('`', "``")))?;
+    apagar(c, da_lista, db)?;
     Ok(dir)
 }
 
 #[tauri::command(async)]
-pub fn db_apagar(st: State<App>, db: String) -> Result<String, String> {
+pub fn db_apagar(st: State<App>, servidor: String, db: String) -> Result<String, String> {
     precisa_mariadb(&st)?;
-    let c = load_cfg(&st.home);
-    let dir = apagar_com_backup(&c, &db)?;
+    let c = cfg_banco(&st);
+    let dir = apagar_com_backup(&c, &servidor, &db)?;
     Ok(format!("Banco '{db}' apagado. A cópia de segurança ficou em {}", fwd(&dir)))
 }
 
@@ -385,13 +426,13 @@ fn ler_consultas(c: &Cfg) -> Result<Consultas, String> {
 #[tauri::command(async)]
 pub fn db_consultas_estado(st: State<App>) -> Result<Consultas, String> {
     precisa_mariadb(&st)?;
-    ler_consultas(&load_cfg(&st.home))
+    ler_consultas(&cfg_banco(&st))
 }
 
 #[tauri::command(async)]
 pub fn db_consultas(st: State<App>, tipo: String, ligar: bool) -> Result<(), String> {
     precisa_mariadb(&st)?;
-    let c = load_cfg(&st.home);
+    let c = cfg_banco(&st);
     let logs = st.home.join("logs");
     fs::create_dir_all(&logs).map_err(|e| e.to_string())?;
     sql(&c, c.mysql_port, &sql_consultas(&tipo, ligar, &logs)?).map(|_| ())
@@ -529,7 +570,7 @@ fn importar_novo(c: &Cfg, p: &Path, db: &str, aviso: impl FnMut(u8) + Send + 'st
 #[tauri::command(async)]
 pub fn db_import_sql(app: AppHandle, st: State<App>, path: String, db: String) -> Result<String, String> {
     precisa_mariadb(&st)?;
-    let c = load_cfg(&st.home);
+    let c = cfg_banco(&st);
     let p = PathBuf::from(path.trim().trim_matches('"'));
     if !p.is_file() {
         return Err(format!("Arquivo não encontrado: {}", p.display()));
@@ -571,8 +612,10 @@ fn porta_livre() -> Result<u16, String> {
 // pro MariaDB do Elefante. Bancos que já existem aqui são pulados. Usuários e senhas não são importados.
 #[tauri::command(async)]
 pub fn db_import_legacy(st: State<App>, path: String) -> Result<String, String> {
+    // a limpeza de temporários apagaria a cópia. Antes de tudo: a espera pode ser longa, e o MariaDB mudar nela
+    let _t = components::BAIXANDO.lock().unwrap_or_else(|e| e.into_inner());
     precisa_mariadb(&st)?;
-    let c = load_cfg(&st.home);
+    let c = cfg_banco(&st);
     let origem = PathBuf::from(path.trim().trim_matches('"'));
     if !origem.join("mysql").is_dir() || !origem.join("ibdata1").exists() {
         return Err("Essa não parece uma pasta de dados do MariaDB (faltam as pastas 'mysql' e o arquivo ibdata1).".into());
@@ -838,7 +881,15 @@ mod tests {
             assert!(srv.try_wait().unwrap().is_none(), "o MariaDB descartável não subiu");
             thread::sleep(Duration::from_millis(300));
         }
-        Descartavel { c, srv, tmp }
+        let d = Descartavel { c, srv, tmp };
+        conferir_pasta(&d.c, &d.tmp);
+        d
+    }
+
+    // Antes de gravar num servidor de teste: a porta escolhida pode ter ido para outro MariaDB.
+    fn conferir_pasta(c: &Cfg, pasta: &Path) {
+        let dados = sql(c, c.mysql_port, "SELECT @@datadir").unwrap();
+        assert!(dados.contains(&*pasta.file_name().unwrap().to_string_lossy()), "a porta respondeu por outro MariaDB: {dados}");
     }
 
     // O backup importado com outro nome vai pro banco novo e o original fica como estava.
@@ -857,6 +908,43 @@ mod tests {
         assert_eq!(q("SELECT GROUP_CONCAT(id) FROM meudb_segunda.t").trim(), "1", "o backup foi pro banco novo");
         assert!(importar_novo(c, &backup, "meudb", |_| {}).unwrap_err().contains("Já existe"), "nunca importa por cima de um banco");
         assert_eq!(q("SELECT GROUP_CONCAT(id ORDER BY id) FROM meudb.t").trim(), "1,2");
+    }
+
+    // Porta trocada nos Ajustes com o MariaDB no ar, e outro servidor na porta nova: as telas, o backup e o Parar seguem
+    // no do Elefante.
+    #[test]
+    #[ignore = "sobe dois MariaDB descartáveis: rode `cargo test servico_real -- --ignored`"]
+    fn servico_real_mariadb_segue_na_porta_em_que_subiu() {
+        let h = pasta_de_teste("porta-trocada");
+        let outro = descartavel("outro-servidor");
+        let porta = TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
+        let c = Cfg { mysql_port: porta, backups: fwd(&h.join("backups")), ..Cfg::default() };
+        save_cfg(&h, &c).unwrap();
+        let a = App::new(h.clone());
+        do_start(&a, "mysql").unwrap();
+        conferir_pasta(&c, &h);
+        sql(&c, porta, "CREATE DATABASE do_elefante; CREATE DATABASE loja").unwrap();
+        sql(&outro.c, outro.c.mysql_port, "CREATE DATABASE de_outro; CREATE DATABASE loja").unwrap();
+
+        save_cfg(&h, &Cfg { mysql_port: outro.c.mysql_port, ..c }).unwrap();
+        let c = cfg_banco(&a);
+        assert_eq!(user_dbs(&c, c.mysql_port).unwrap(), ["do_elefante", "loja"]);
+        let da_lista = servidor(&c).unwrap();
+        backup_automatico(&c).unwrap();
+        let salvos: Vec<String> = ler_backups(&h.join("backups")).into_iter().flat_map(|b| b.arquivos).map(|x| x.banco).collect();
+        assert_eq!(salvos, ["do_elefante", "loja"]);
+
+        do_stop(&a, "mysql");
+        let log = fs::read_to_string(h.join("logs/mysql.out")).unwrap();
+        assert!(log.contains("Shutdown complete"), "encerrado à força:\n{log}");
+        let c = cfg_banco(&a);
+        assert_eq!(c.mysql_port, outro.c.mysql_port, "sem um do Elefante no ar, vale a porta salva");
+        let r = apagar_com_backup(&c, &da_lista, "loja"); // confirmação aberta antes de ele parar
+        let no_backup = apagar(&c, &da_lista, "loja"); // ele parou durante o backup
+        assert_eq!(user_dbs(&outro.c, outro.c.mysql_port).unwrap(), ["de_outro", "loja"], "o banco do outro servidor fica");
+        assert!(r.unwrap_err().contains("outro MariaDB"));
+        assert!(no_backup.unwrap_err().contains("outro MariaDB"));
+        let _ = fs::remove_dir_all(&h);
     }
 
     // Copiar, apagar com backup, restaurar sem o original, backup automático e registro de consultas.
@@ -886,15 +974,16 @@ mod tests {
         assert_eq!(conta("loja"), "1", "mexer na cópia não chega no original");
 
         // apagar: o backup vem antes, e sem o backup o banco fica
-        assert!(apagar_com_backup(c, "nao_existe").unwrap_err().contains("saiu da lista"));
-        assert!(apagar_com_backup(c, "mysql").unwrap_err().contains("saiu da lista"), "banco do sistema não é apagado");
+        let daqui = servidor(c).unwrap();
+        assert!(apagar_com_backup(c, &daqui, "nao_existe").unwrap_err().contains("saiu da lista"));
+        assert!(apagar_com_backup(c, &daqui, "mysql").unwrap_err().contains("saiu da lista"), "banco do sistema não é apagado");
         let mut sem_pasta = c.clone();
         let arquivo_no_caminho = d.tmp.join("arquivo-no-caminho");
         fs::write(&arquivo_no_caminho, "x").unwrap();
         sem_pasta.backups = fwd(&arquivo_no_caminho.join("backups"));
-        assert!(apagar_com_backup(&sem_pasta, "loja").unwrap_err().contains("continua aqui"));
+        assert!(apagar_com_backup(&sem_pasta, &daqui, "loja").unwrap_err().contains("continua aqui"));
         assert_eq!(conta("loja"), "1", "o backup falhou: nada foi apagado");
-        let dir = apagar_com_backup(c, "loja").unwrap();
+        let dir = apagar_com_backup(c, &daqui, "loja").unwrap();
         assert!(!q("SHOW DATABASES").lines().any(|l| l == "loja"));
 
         // restaurar com o original fora do ar: o ALTER DATABASE `loja` daria erro se não fosse pulado
@@ -920,7 +1009,7 @@ mod tests {
         let so_ele = pasta.join("db-20260102-000000");
         assert!(salvar_bancos(c, &["quebrado".to_string()], &so_ele).is_err());
         assert!(!so_ele.exists() && !pasta.join(".parcial-db-20260102-000000").exists(), "nada salvo: nada na lista");
-        assert!(apagar_com_backup(c, "quebrado").unwrap_err().contains("continua aqui"), "sem backup, não apaga");
+        assert!(apagar_com_backup(c, &daqui, "quebrado").unwrap_err().contains("continua aqui"), "sem backup, não apaga");
         assert_eq!(q("SHOW DATABASES LIKE 'quebrado'").trim(), "quebrado");
 
         // consultas: ligar, ver no arquivo, desligar
