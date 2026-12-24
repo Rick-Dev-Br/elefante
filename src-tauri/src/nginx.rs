@@ -129,7 +129,8 @@ http {{
   include "{ng}/conf/mime.types";
   default_type application/octet-stream;
   sendfile off;
-  client_max_body_size 64m;
+  # sem limite aqui: quem decide é o upload_max_filesize e o post_max_size do php.ini, como no Apache
+  client_max_body_size 0;
   server_names_hash_bucket_size 128;
   map $http_upgrade $connection_upgrade {{ default upgrade; '' close; }}
   access_log "{logs}/nginx-access.log";
@@ -148,12 +149,12 @@ http {{
 // Sobe os php-cgi (o do PHP ativo e um por versão escolhida em algum site; param junto com o Nginx) e devolve o
 // processo do Nginx.
 pub fn start(st: &App, c: &Cfg, logs: &Path) -> Result<Child, String> {
-    let conf = write_nginx(&st.home, c)?;
+    write_nginx(&st.home, c)?;
     subir_php_cgis(st, c, logs, "nginx")?;
 
     let root = Path::new(&c.bin).join("nginx").join(&c.nginx);
     let mut cmd = Command::new(root.join("nginx.exe"));
-    cmd.arg("-p").arg(format!("{}/", fwd(&st.home.join("nginx"))));
-    cmd.arg("-c").arg(fwd(&conf)).arg("-e").arg(fwd(&logs.join("nginx-error.log")));
+    // caminhos relativos: o nginx.exe lê os argumentos no charset do Windows e não abre pasta com acento (usuário José)
+    cmd.current_dir(st.home.join("nginx")).args(["-p", "./", "-c", "nginx.conf", "-e", "../logs/nginx-error.log"]);
     spawn(cmd, &logs.join("nginx.out"), &portas(c, "nginx")).inspect_err(|_| parar_php_cgis(st, "nginx"))
 }

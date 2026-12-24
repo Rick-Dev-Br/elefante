@@ -17,7 +17,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: lts/*
+      - name: a tag é a versão do Cargo.toml
+        shell: bash
+        run: |
+          v="v$(grep -m1 '^version = ' src-tauri/Cargo.toml | cut -d'"' -f2)"
+          [ "$v" = "$GITHUB_REF_NAME" ] || { echo "::error::A tag é $GITHUB_REF_NAME, e o Cargo.toml está em $v"; exit 1; }
       - run: npm ci
+      - name: cargo test
+        working-directory: src-tauri
+        run: cargo test
       # fixada no commit: esta etapa recebe a chave que assina as atualizações
       - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
         env:

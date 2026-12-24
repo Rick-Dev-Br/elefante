@@ -83,8 +83,8 @@ pub async fn atualizacao_ver(app: AppHandle) -> Option<Atualizacao> {
     Some(Atualizacao { versao: u.version })
 }
 
-// Para os serviços (o MariaDB desliga direito), baixa, confere a assinatura e roda o instalador, que fecha o
-// Elefante e abre a versão nova.
+// Baixa e confere a assinatura com tudo no ar; só então para os serviços (o MariaDB desliga direito) e roda o
+// instalador, que fecha o Elefante e abre a versão nova.
 #[tauri::command]
 pub async fn atualizacao_instalar(app: AppHandle) -> Result<(), String> {
     use tauri_plugin_updater::UpdaterExt;
@@ -94,6 +94,7 @@ pub async fn atualizacao_instalar(app: AppHandle) -> Result<(), String> {
         "A atualização ficou sem concluir agora. Confira a internet e tente de novo em alguns minutos.".to_string()
     };
     let u = app.updater().map_err(&falhou)?.check().await.map_err(&falhou)?.ok_or("O Elefante já está na versão mais nova.")?;
+    let pacote = u.download(|_, _| {}, || {}).await.map_err(&falhou)?;
     let a = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let st = a.state::<App>();
@@ -105,7 +106,10 @@ pub async fn atualizacao_instalar(app: AppHandle) -> Result<(), String> {
     .await
     .map_err(|e| e.to_string())?;
     registrar(&home, &format!("instalando o Elefante {}", u.version));
-    u.download_and_install(|_, _| {}, || {}).await.map_err(&falhou)?;
+    u.install(pacote).map_err(|e| {
+        registrar(&home, &format!("atualização: {e}"));
+        "O instalador da versão nova não abriu, e os serviços ficaram parados. Ligue-os de novo no Painel e tente a atualização outra vez.".to_string()
+    })?;
     app.restart()
 }
 
@@ -237,7 +241,7 @@ fn item_diag(titulo: &'static str, problemas: Vec<String>, tudo_certo: &str) -> 
     ItemDiag { titulo, ok, detalhe: if ok { tudo_certo.to_string() } else { problemas.join("\n") } }
 }
 
-fn nome_do_servico(svc: &str) -> &str {
+pub fn nome_do_servico(svc: &'static str) -> &'static str {
     match svc {
         "mysql" => "MariaDB",
         "postgres" => "PostgreSQL",

@@ -19,15 +19,17 @@ struct Pkg {
 fn pkgs(c: &Cfg) -> Vec<Pkg> {
     let b = Path::new(&c.bin);
     let pkg = |id, label: &str, mb, check, top: &str, dir, url: &str| Pkg { id, label: label.to_string(), url: url.to_string(), sha256: None, mb, check, top: top.to_string(), dir };
+    let com = |sha: &str, p: Pkg| Pkg { sha256: Some(sha.to_string()), ..p };
     let mut v = vec![
-        pkg("apache", "Apache 2.4.66", 11, "bin/httpd.exe", "Apache24", b.join("apache").join(&c.apache),
-            "https://www.apachelounge.com/download/VS17/binaries/httpd-2.4.66-251206-Win64-VS17.zip"),
-        pkg("php", "PHP 8.4.28", 34, "php8apache2_4.dll", "", b.join("php").join(&c.php),
-            "https://windows.php.net/downloads/releases/archives/php-8.4.28-Win32-vs17-x64.zip"),
-        pkg("nginx", "Nginx 1.28.0", 2, "nginx.exe", "nginx-1.28.0", b.join("nginx").join(&c.nginx),
-            "https://nginx.org/download/nginx-1.28.0.zip"),
-        pkg("mysql", "MariaDB 10.6.28", 84, "bin/mysqld.exe", "mariadb-10.6.28-winx64", b.join("mysql").join(&c.mysql),
-            "https://archive.mariadb.org/mariadb-10.6.28/winx64-packages/mariadb-10.6.28-winx64.zip"),
+        com("2cd1f349b6705e43e784e876a233eeb1a859fa6b8abc693a91f87b35a368f7f9", pkg("apache", "Apache 2.4.66", 11, "bin/httpd.exe", "Apache24", b.join("apache").join(&c.apache),
+            "https://www.apachelounge.com/download/VS17/binaries/httpd-2.4.66-251206-Win64-VS17.zip")),
+        com("d330ec78316846eb34635bd4f84f0faac78245127e07fab78448478a7ee2b1d6", pkg("php", "PHP 8.4.29", 34, "php8apache2_4.dll", "", b.join("php").join(&c.php),
+            "https://windows.php.net/downloads/releases/archives/php-8.4.29-Win32-vs17-x64.zip")),
+        // o nginx.org publica assinatura PGP, e não sha256: este é o do zip com a assinatura conferida
+        com("db8c7a529f84c819702bd1c50926b27d961a48b4f72fc7c46b30314fc2bbfd7c", pkg("nginx", "Nginx 1.28.0", 2, "nginx.exe", "nginx-1.28.0", b.join("nginx").join(&c.nginx),
+            "https://nginx.org/download/nginx-1.28.0.zip")),
+        com("a4e5cd01587d1662728f0cf0d8bb3d1aaedc6861b272cec18f504ab4ba8b2f72", pkg("mysql", "MariaDB 10.6.28", 84, "bin/mysqld.exe", "mariadb-10.6.28-winx64", b.join("mysql").join(&c.mysql),
+            "https://archive.mariadb.org/mariadb-10.6.28/winx64-packages/mariadb-10.6.28-winx64.zip")),
         // binários oficiais (EDB, o link da página de download do postgresql.org), com o sha256 publicado ao lado
         Pkg {
             sha256: Some("bc397f1e58f018e364262074c2e9d960f6169e7436892dbe6e73313d1bb201ff".into()),
@@ -36,15 +38,15 @@ fn pkgs(c: &Cfg) -> Vec<Pkg> {
         },
         pkg("composer", "Composer", 4, "composer.phar", "", b.join("composer"),
             "https://getcomposer.org/download/latest-stable/composer.phar"),
-        pkg("heidisql", "HeidiSQL 12.21", 28, "heidisql.exe", "", b.join("heidisql"),
-            "https://github.com/HeidiSQL/HeidiSQL/releases/download/v12.21/HeidiSQL_12.21_64_Portable.zip"),
-        pkg("mailpit", "Mailpit 1.31.5", 10, "mailpit.exe", "", b.join("mailpit"),
-            "https://github.com/axllent/mailpit/releases/download/v1.31.5/mailpit-windows-amd64.zip"),
+        com("fecb76a69e29a53ea05b1d57fc2f7b7aaed5b8f889556c6eca545e2a800df1ab", pkg("heidisql", "HeidiSQL 12.21", 28, "heidisql.exe", "", b.join("heidisql"),
+            "https://github.com/HeidiSQL/HeidiSQL/releases/download/v12.21/HeidiSQL_12.21_64_Portable.zip")),
+        com("9637e21c02b33185fe69268ba05317152a5d8ac7877115e8a70e29b7e199e8dc", pkg("mailpit", "Mailpit 1.31.5", 10, "mailpit.exe", "", b.join("mailpit").join("mailpit-1.31.5"),
+            "https://github.com/axllent/mailpit/releases/download/v1.31.5/mailpit-windows-amd64.zip")),
         // O Redis não publica build para Windows: este é o do projeto redis-windows (o código oficial compilado com
         // MSYS2). Sem fonte oficial, o download só vale se bater com o sha256 publicado na release.
         Pkg {
             sha256: Some("af16df340525b431e9ec8dabfd625d5e7a233f82805b5418819904ea909c447f".into()),
-            ..pkg("redis", "Redis 8.10.3", 14, "redis-server.exe", "", b.join("redis"),
+            ..pkg("redis", "Redis 8.10.3", 14, "redis-server.exe", "Redis-8.10.3-Windows-x64-msys2", b.join("redis").join("redis-8.10.3"),
                 "https://github.com/redis-windows/redis-windows/releases/download/8.10.3/Redis-8.10.3-Windows-x64-msys2.zip")
         },
         // sha256 do SHASUMS256.txt da mesma pasta do nodejs.org
@@ -87,7 +89,7 @@ fn pkgs(c: &Cfg) -> Vec<Pkg> {
         // compilado com MinGW). Como o Redis, o download só vale se bater com o sha256 publicado na release.
         Pkg {
             sha256: Some("48ec62cef718f0d73698414b783c0e4a69821013553ca00afe0eed324eb5994b".into()),
-            ..pkg("memcached", "Memcached 1.6.8", 4, "memcached.exe", "memcached-1.6.8-win64-mingw/bin", b.join("memcached"),
+            ..pkg("memcached", "Memcached 1.6.8", 4, "memcached.exe", "memcached-1.6.8-win64-mingw/bin", b.join("memcached").join("memcached-1.6.8"),
                 "https://github.com/jefyt/memcached-windows/releases/download/1.6.8_mingw_libressl/memcached-1.6.8-win64-mingw.zip")
         },
     ];
@@ -173,11 +175,22 @@ fn opcache_ini(pasta_php: &str) -> String {
     format!("{carrega}opcache.enable=1\nopcache.validate_timestamps=1\nopcache.revalidate_freq=0\n")
 }
 
-fn php_ini(home: &Path, c: &Cfg, php: &Path) -> Result<(), String> {
-    let ca = php.join("cacert.pem");
-    baixar_para(c, "https://curl.se/ca/cacert.pem", &ca)?;
+// O Mailpit do sendmail_path. Sem ele instalado ainda, a pasta em que o Elefante vai instalar.
+fn mailpit_do_ini(c: &Cfg) -> PathBuf {
+    mailpit_exe(c).or_else(|| pkgs(c).into_iter().find(|p| p.id == "mailpit").map(|p| p.dir.join(p.check))).unwrap_or_default()
+}
+
+// Grava em `onde` (a pasta ainda de fora da bin\php) o php.ini do PHP que vai ficar em `php`.
+fn php_ini(home: &Path, c: &Cfg, onde: &Path, php: &Path) -> Result<(), String> {
     let sess = home.join("php-sessions");
     fs::create_dir_all(&sess).map_err(|e| e.to_string())?;
+    let ca = onde.join("cacert.pem");
+    let certo = primeira_palavra(&baixar_texto("https://curl.se/ca/cacert.pem.sha256", "lista de certificados")?);
+    baixar_para(c, "https://curl.se/ca/cacert.pem", &ca)?;
+    if certo.is_none() || sha256_de(&ca) != certo {
+        let _ = fs::remove_file(&ca);
+        return Err(baixado_diferente("lista de certificados do PHP"));
+    }
     let exts: String = [
         "curl", "exif", "fileinfo", "gd", "intl", "mbstring", "mysqli", "openssl", "pdo_mysql", "pdo_sqlite", "sodium", "sqlite3", "zip",
     ]
@@ -193,11 +206,54 @@ session.save_path=\"{sess}\"\ncurl.cainfo=\"{ca}\"\nopenssl.cafile=\"{ca}\"\nsen
         php = fwd(php),
         logs = fwd(&home.join("logs")),
         sess = fwd(&sess),
-        ca = fwd(&ca),
+        ca = fwd(&php.join("cacert.pem")),
         // e-mails do mail() vão pro Mailpit (SMTP 1025)
-        mail = mailpit_exe(c).map(|p| fwd(&p)).unwrap_or_else(|| format!("{}/mailpit/mailpit.exe", c.bin)),
+        mail = fwd(&mailpit_do_ini(c)),
     );
-    fs::write(php.join("php.ini"), ini).map_err(|e| e.to_string())
+    fs::write(onde.join("php.ini"), ini).map_err(|e| e.to_string())
+}
+
+fn baixado_diferente(nome: &str) -> String {
+    format!("O download de {nome} chegou diferente do que o site publica, e foi descartado. Baixe de novo; a causa costuma ser uma conexão instável.")
+}
+
+fn primeira_palavra(txt: &str) -> Option<String> {
+    txt.split_whitespace().next().filter(|h| h.len() == 64).map(str::to_ascii_lowercase)
+}
+
+// O arquivo é o que a fonte publica? O sha256 vem fixo no pacote ou é lido na hora: o Composer é sempre o último, e o
+// NuGet publica o do Python em SHA512. O ngrok muda sem número de versão no endereço: vale a assinatura do exe, depois
+// de extrair (assinado_por).
+fn conferir(p: &Pkg, file: &Path) -> Result<(), String> {
+    let certo = match (&p.sha256, p.id) {
+        (Some(h), _) => sha256_de(file).as_deref() == Some(h.to_ascii_lowercase().as_str()),
+        (None, "composer") => {
+            let h = primeira_palavra(&baixar_texto(&format!("{}.sha256sum", p.url), "Composer")?);
+            h.is_some() && sha256_de(file) == h
+        }
+        (None, "python" | "python-versao") => hash_de(file, "SHA512").map(|h| firewall::b64(&bytes_do_hex(&h))) == Some(sha512_do_nuget(&p.url)?),
+        _ => true,
+    };
+    if certo { Ok(()) } else { Err(baixado_diferente(&p.label)) }
+}
+
+fn bytes_do_hex(h: &str) -> Vec<u8> {
+    (0..h.len() / 2).filter_map(|i| u8::from_str_radix(&h[i * 2..i * 2 + 2], 16).ok()).collect()
+}
+
+// .../python/3.14.10/python.3.14.10.nupkg -> o SHA512 (base64) do catálogo do NuGet
+fn sha512_do_nuget(url: &str) -> Result<String, String> {
+    let ver = url.rsplit('/').nth(1).unwrap_or_default();
+    let ler = |u: &str| serde_json::from_str::<serde_json::Value>(&baixar_texto(u, "Python")?).map_err(|_| LISTA_ESTRANHA.to_string());
+    let ficha = ler(&format!("https://api.nuget.org/v3/registration5-semver1/python/{ver}.json"))?;
+    let catalogo = ficha["catalogEntry"].as_str().filter(|u| u.starts_with("https://api.nuget.org/")).ok_or(LISTA_ESTRANHA)?;
+    let v = ler(catalogo)?;
+    v["packageHash"].as_str().filter(|_| v["packageHashAlgorithm"] == "SHA512").map(String::from).ok_or(LISTA_ESTRANHA.into())
+}
+
+fn assinado_por(exe: &Path, dono: &str) -> bool {
+    let q = format!("$s=Get-AuthenticodeSignature -LiteralPath {}; if ($s.Status -eq 'Valid') {{ $s.SignerCertificate.Subject }}", firewall::ps_str(&win_path(exe)));
+    firewall::ps(&q).is_ok_and(|s| s.contains(dono))
 }
 
 // Um download por vez: o 2º pedido espera o 1º terminar. A limpeza de temporários também olha daqui.
@@ -218,11 +274,9 @@ fn install_pkg(st: &App, c: &Cfg, p: &Pkg) -> Result<(), String> {
     fs::create_dir_all(&dl).map_err(|e| e.to_string())?;
     let file = dl.join(p.url.rsplit('/').next().unwrap_or("download"));
     baixar(c, &["-fL", "-A", "Mozilla/5.0", "-o", &file.to_string_lossy(), &p.url], &dl)?;
-    if let Some(esperado) = &p.sha256 {
-        if sha256_de(&file).as_deref() != Some(esperado.to_ascii_lowercase().as_str()) {
-            let _ = fs::remove_dir_all(&dl);
-            return Err(format!("O download de {} chegou diferente do que o site publica, e foi descartado. Baixe de novo; a causa costuma ser uma conexão instável.", p.label));
-        }
+    if let Err(e) = conferir(p, &file) {
+        let _ = fs::remove_dir_all(&dl);
+        return Err(e);
     }
 
     if p.id == "adminer" {
@@ -252,8 +306,18 @@ fn install_pkg(st: &App, c: &Cfg, p: &Pkg) -> Result<(), String> {
             run(c, TAR, &["-xf", &file.to_string_lossy(), "-C", &x.to_string_lossy()], &dl)?;
         }
         let src = if p.top.is_empty() { x.clone() } else { x.join(&p.top) };
+        if p.id == "ngrok" && !assinado_por(&src.join(p.check), "O=\"Ngrok, Inc.\"") {
+            let _ = fs::remove_dir_all(&x);
+            return Err(baixado_diferente(&p.label));
+        }
         if !src.is_dir() {
             return Err(format!("O zip de {} veio diferente do esperado (faltou a pasta '{}').", p.label, p.top));
+        }
+        // antes de ir para a bin: sem internet para os certificados, um PHP sem php.ini ficaria lá parecendo pronto
+        if p.id == "php" {
+            php_ini(&st.home, c, &src, &p.dir).inspect_err(|_| {
+                let _ = fs::remove_dir_all(&x);
+            })?;
         }
         if let Some(parent) = p.dir.parent() {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -263,9 +327,6 @@ fn install_pkg(st: &App, c: &Cfg, p: &Pkg) -> Result<(), String> {
         }
         fs::rename(&src, &p.dir).map_err(|e| format!("mover para {}: {e}", fwd(&p.dir)))?;
         let _ = fs::remove_dir_all(&x);
-        if p.id == "php" {
-            php_ini(&st.home, c, &p.dir)?;
-        }
     }
     let _ = fs::remove_dir_all(&dl);
     if pkg_installed(c, p) {
@@ -324,13 +385,17 @@ pub struct PhpDisponivel {
     sha256: String,
 }
 
-// A linha de 64 dígitos hexadecimais na saída do certutil (o Windows antigo separa os bytes por espaço).
+// A linha de 64 (SHA256) ou 128 (SHA512) dígitos hexadecimais na saída do certutil (o Windows antigo separa os bytes por espaço).
 fn hash_do_certutil(txt: &str) -> Option<String> {
-    txt.lines().map(|l| l.replace(' ', "").to_ascii_lowercase()).find(|l| l.len() == 64 && l.chars().all(|ch| ch.is_ascii_hexdigit()))
+    txt.lines().map(|l| l.replace(' ', "").to_ascii_lowercase()).find(|l| matches!(l.len(), 64 | 128) && l.chars().all(|ch| ch.is_ascii_hexdigit()))
 }
 
 fn sha256_de(arquivo: &Path) -> Option<String> {
-    let o = Command::new("certutil").arg("-hashfile").arg(arquivo).arg("SHA256").creation_flags(NO_WINDOW).output().ok()?;
+    hash_de(arquivo, "SHA256")
+}
+
+fn hash_de(arquivo: &Path, tipo: &str) -> Option<String> {
+    let o = Command::new("certutil").arg("-hashfile").arg(arquivo).arg(tipo).creation_flags(NO_WINDOW).output().ok()?;
     hash_do_certutil(&String::from_utf8_lossy(&o.stdout))
 }
 
@@ -560,11 +625,12 @@ pub fn versao_instalar(st: State<App>, qual: String, pasta: String) -> Result<St
 
 #[derive(Serialize)]
 pub struct Atualizacao {
-    qual: &'static str, // node | python | mysql
+    qual: &'static str, // node | python | mysql ou um dos DO_APP
     nome: &'static str,
     de: String,
     para: String,
     instalada: bool, // já baixada antes: o clique só troca
+    aviso: &'static str,
     #[serde(skip)]
     pasta: String,
 }
@@ -621,14 +687,102 @@ fn atualizacao_de(c: &Cfg, qual: &'static str) -> Result<Option<Atualizacao>, St
         _ => format!("mariadb-{x}.{y}.{z}-winx64"),
     };
     let instalada = if qual == "mysql" { b.join("mysql").join(&pasta).join("bin/mysqld.exe").is_file() } else { versoes_de(c, qual).contains(&pasta) };
-    Ok(Some(Atualizacao { qual, nome, de: format!("{}.{}.{}", v.0, v.1, v.2), para: format!("{x}.{y}.{z}"), instalada, pasta }))
+    Ok(Some(Atualizacao { qual, nome, de: format!("{}.{}.{}", v.0, v.1, v.2), para: format!("{x}.{y}.{z}"), instalada, aviso: if qual == "mysql" { "Se estiver ligado, o MariaDB reinicia; os bancos ficam como estão." } else { "" }, pasta }))
+}
+
+// ---- os que não têm lista de versões para consultar: vale a versão que este Elefante oferece em Componentes ----
+
+const DO_APP: [&str; 5] = ["apache", "nginx", "redis", "memcached", "mailpit"];
+
+// "redis-x64-5.0.14.1" -> [5, 0, 14, 1]; "Mailpit 1.31.5" -> [1, 31, 5]; sem número, vazio
+pub fn versao_da_pasta(nome: &str) -> Vec<u32> {
+    nome.split(|ch: char| !(ch.is_ascii_digit() || ch == '.'))
+        .find(|p| p.contains('.') && p.starts_with(|ch: char| ch.is_ascii_digit()))
+        .map(|p| p.split('.').filter_map(|n| n.parse().ok()).collect())
+        .unwrap_or_default()
+}
+
+fn pasta_em_uso(c: &Cfg, qual: &str) -> Option<String> {
+    let b = Path::new(&c.bin);
+    match qual {
+        // o Apache VC11 é o que carrega o módulo do PHP 5.6: trocar tiraria o módulo dele
+        "apache" => Some(c.apache.clone()).filter(|v| b.join("apache").join(v).join("bin/httpd.exe").is_file() && !apache::vc11(&b.join("apache").join(v).join("bin/libhttpd.dll"))),
+        "nginx" => Some(c.nginx.clone()).filter(|v| b.join("nginx").join(v).join("nginx.exe").is_file()),
+        "redis" => redis_exe(c).map(|p| nome_da_pasta(p.parent().map(Path::to_path_buf))),
+        "memcached" => memcached_exe(c).map(|p| nome_da_pasta(p.parent().map(Path::to_path_buf))),
+        _ => mailpit_exe(c).map(|p| nome_da_pasta(p.parent().map(Path::to_path_buf))),
+    }
+}
+
+// A versão nova numa pasta própria, ao lado da que está em uso.
+fn pacote_do_app(c: &Cfg, qual: &'static str) -> Option<Pkg> {
+    let mut p = pkgs(c).into_iter().find(|p| p.id == qual)?;
+    let ver = versao_da_pasta(&p.label).iter().map(u32::to_string).collect::<Vec<_>>().join(".");
+    let pasta = if qual == "apache" { format!("httpd-{ver}-VS17") } else { format!("{qual}-{ver}") };
+    p.dir = Path::new(&c.bin).join(qual).join(pasta);
+    p.id = "do-app"; // instala mesmo com a versão antiga no lugar
+    Some(p)
+}
+
+fn atualizacao_do_app(c: &Cfg, qual: &'static str) -> Option<Atualizacao> {
+    let de = versao_da_pasta(&pasta_em_uso(c, qual)?);
+    let p = pacote_do_app(c, qual)?;
+    let para = versao_da_pasta(&p.label);
+    let texto = |v: &[u32]| v.iter().map(u32::to_string).collect::<Vec<_>>().join(".");
+    (!de.is_empty() && de < para).then(|| Atualizacao {
+        qual,
+        nome: extras::nome_do_servico(qual),
+        de: texto(&de),
+        para: texto(&para),
+        instalada: p.dir.join(p.check).is_file(),
+        aviso: if qual == "redis" { "Se estiver ligado, ele reinicia. Uma cópia dos dados fica em redis-data." } else { "Se estiver ligado, ele reinicia." },
+        pasta: nome_da_pasta(Some(p.dir)),
+    })
+}
+
+// Ligado, o serviço para e volta na versão nova. Se ela não subir, sai da bin (ou da config) e a anterior volta.
+fn trocar_do_app(st: &App, qual: &str, pasta: &str, baixada_agora: bool) -> Result<(), String> {
+    let nova = Path::new(&load_cfg(&st.home).bin).join(qual).join(pasta);
+    let ligado = running(st, qual);
+    if ligado {
+        do_stop(st, qual);
+    }
+    let dump = st.home.join("redis-data/dump.rdb");
+    let copia = dump.with_file_name(format!("dump-antes-da-{pasta}.rdb")); // o Redis antigo não lê o arquivo do novo
+    if qual == "redis" && dump.is_file() {
+        fs::copy(&dump, &copia).map_err(|e| format!("Os dados do Redis ficaram sem cópia, e a versão continua a mesma. Tente de novo.\n{e}"))?;
+    }
+    let por_na_config = |pasta: &str| -> Result<String, String> {
+        let mut c = load_cfg(&st.home);
+        let campo = match qual { "apache" => &mut c.apache, "nginx" => &mut c.nginx, _ => return Ok(String::new()) };
+        let antiga = std::mem::replace(campo, pasta.to_string());
+        save_cfg(&st.home, &c)?;
+        Ok(antiga)
+    };
+    let antiga = por_na_config(pasta)?;
+    if !ligado {
+        return Ok(());
+    }
+    if let Err(e) = do_start(st, qual) {
+        por_na_config(&antiga)?;
+        if baixada_agora {
+            let _ = fs::remove_dir_all(&nova);
+        }
+        if copia.is_file() {
+            let _ = fs::copy(&copia, &dump);
+        }
+        let _ = do_start(st, qual);
+        return Err(format!("A versão nova ficou sem iniciar, e o Elefante voltou para a anterior. O motivo costuma estar no fim do log:\n{e}"));
+    }
+    Ok(())
 }
 
 // Sem internet, a lista fica vazia (a tela some com o aviso).
 #[tauri::command(async)]
 pub fn atualizacoes(st: State<App>) -> Vec<Atualizacao> {
     let c = load_cfg(&st.home);
-    ["node", "python", "mysql"].into_iter().filter_map(|q| atualizacao_de(&c, q).ok().flatten()).collect()
+    let da_fonte = ["node", "python", "mysql"].into_iter().filter_map(|q| atualizacao_de(&c, q).ok().flatten());
+    da_fonte.chain(DO_APP.into_iter().filter_map(|q| atualizacao_do_app(&c, q))).collect()
 }
 
 // Mesma série (10.6.x): a pasta de dados serve nas duas. Ligado, o MariaDB para, troca e liga de novo; se o novo não
@@ -657,6 +811,14 @@ fn trocar_mariadb(st: &App, pasta: &str) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn atualizar(st: State<App>, qual: String) -> Result<String, String> {
     let c = load_cfg(&st.home);
+    if let Some(q) = DO_APP.into_iter().find(|q| *q == qual) {
+        let a = atualizacao_do_app(&c, q).ok_or("Já está na versão que este Elefante oferece. Nada a atualizar.")?;
+        if !a.instalada {
+            install_pkg(&st, &c, &pacote_do_app(&c, q).ok_or("Componente desconhecido.")?)?;
+        }
+        trocar_do_app(&st, q, &a.pasta, !a.instalada)?;
+        return Ok(format!("{} atualizado de {} para {}. A versão anterior continua na pasta bin.", a.nome, a.de, a.para));
+    }
     let q = ["node", "python", "mysql"].into_iter().find(|q| *q == qual).ok_or("Componente desconhecido.")?;
     let a = atualizacao_de(&c, q)?.ok_or("Já está na versão mais nova da linha em uso. Nada a atualizar.")?;
     if !a.instalada {
@@ -864,9 +1026,9 @@ mod tests {
         let c = Cfg { bin: fwd(&h), ..Cfg::default() };
         let lista = pkgs(&c);
         let p = |id: &str| lista.iter().find(|p| p.id == id).unwrap();
-        for id in ["node", "git", "pie", "cmder"] {
-            assert!(p(id).sha256.as_ref().is_some_and(|s| s.len() == 64), "{id}: a fonte publica o sha256");
-        }
+        let sem_hash_fixo: Vec<&str> = lista.iter().filter(|p| p.sha256.as_ref().is_none_or(|s| s.len() != 64)).map(|p| p.id).collect();
+        // Composer e Python conferem na hora, e o ngrok pela assinatura; a extensão do PECL não tem hash publicado
+        assert_eq!(sem_hash_fixo, ["composer", "python", "ngrok", "memcached-ext"]);
         assert!(["node", "git", "python", "pie", "ngrok", "cmder"].iter().all(|id| !pkg_installed(&c, p(id))));
         // versões que você copiou à mão (como as do pacote) contam como instaladas
         for f in ["nodejs/node-v24.0.0-win-x64/node.exe", "python/python-3.13/python.exe", "cmder/Cmder.exe", "git/cmd/git.exe", "pie/pie.phar", "ngrok/ngrok.exe"] {
@@ -875,6 +1037,90 @@ mod tests {
         }
         assert!(["node", "git", "python", "pie", "ngrok", "cmder"].iter().all(|id| pkg_installed(&c, p(id))));
         let _ = fs::remove_dir_all(&h);
+    }
+
+    // Falhou ao montar o php.ini (o certificado não baixou, por exemplo): a pasta não fica na bin parecendo instalada.
+    #[test]
+    fn php_sem_o_php_ini_nao_fica_instalado() {
+        let h = std::env::temp_dir().join(format!("elefante-teste-php-sem-ini-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&h);
+        fs::create_dir_all(h.join("zip")).unwrap();
+        fs::write(h.join("zip/php-cgi.exe"), "x").unwrap();
+        let zip = h.join("php.zip");
+        assert!(Command::new(TAR).args(["-a", "-cf", &zip.to_string_lossy(), "-C", &h.join("zip").to_string_lossy(), "php-cgi.exe"]).status().unwrap().success());
+        fs::write(h.join("php-sessions"), "").unwrap(); // arquivo no lugar da pasta: o php.ini para aqui, sem internet
+        let c = Cfg { bin: fwd(&h.join("bin")), ..Cfg::default() };
+        fs::create_dir_all(&c.bin).unwrap();
+        let p = Pkg { id: "php", label: "PHP".into(), url: format!("file:///{}", fwd(&zip)), sha256: sha256_de(&zip), mb: 0, dir: h.join("bin/php/php-8.4.99"), check: "php-cgi.exe", top: String::new() };
+        let r = install_pkg(&App::new(h.clone()), &c, &p);
+        let sobrou: Vec<_> = fs::read_dir(&c.bin).unwrap().flatten().map(|e| e.file_name()).collect();
+        let _ = fs::remove_dir_all(&h);
+        assert!(r.is_err() && sobrou.is_empty(), "{r:?} {sobrou:?}");
+    }
+
+    #[test]
+    fn php_instalado_antes_do_mailpit_ja_aponta_para_ele() {
+        let h = std::env::temp_dir().join(format!("elefante-teste-sendmail-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&h);
+        let c = Cfg { bin: fwd(&h), ..Cfg::default() };
+        let no_ini = mailpit_do_ini(&c);
+        let mailpit = pkgs(&c).into_iter().find(|p| p.id == "mailpit").unwrap();
+        fs::create_dir_all(&mailpit.dir).unwrap();
+        fs::write(mailpit.dir.join(mailpit.check), "").unwrap();
+        assert!(no_ini.is_file(), "{}", no_ini.display());
+        let _ = fs::remove_dir_all(&h);
+    }
+
+    #[test]
+    fn aviso_de_versao_do_app_e_a_mais_nova_da_bin_vale() {
+        assert_eq!(versao_da_pasta("redis-x64-5.0.14.1"), [5, 0, 14, 1]);
+        assert_eq!(versao_da_pasta("httpd-2.4.65-250724-Win64-VS17"), [2, 4, 65]);
+        assert_eq!(versao_da_pasta("Mailpit 1.31.5"), [1, 31, 5]);
+        assert!(versao_da_pasta("mailpit").is_empty());
+
+        let h = std::env::temp_dir().join(format!("elefante-teste-do-app-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&h);
+        let poe = |f: &str| {
+            fs::create_dir_all(h.join(f).parent().unwrap()).unwrap();
+            fs::write(h.join(f), "").unwrap();
+        };
+        let c = Cfg { bin: fwd(&h), apache: "httpd-2.4.65-x".into(), ..Cfg::default() };
+        let avisos = || DO_APP.into_iter().filter_map(|q| atualizacao_do_app(&c, q)).map(|a| format!("{} {} {} {}", a.nome, a.de, a.para, a.instalada)).collect::<Vec<_>>();
+        assert!(avisos().is_empty(), "o que não está instalado não tem aviso");
+        for f in ["mailpit/1.22.3/mailpit.exe", "redis/redis-x64-5.0.14.1/redis-server.exe", "memcached/memcached-1.4.5/memcached.exe", "memcached/memcached-1.6.8-win64-mingw/memcached.exe", "apache/httpd-2.4.65-x/bin/httpd.exe"] {
+            poe(f);
+        }
+        assert_eq!(avisos(), ["Apache 2.4.65 2.4.66 false", "Redis 5.0.14.1 8.10.3 false", "Mailpit 1.22.3 1.31.5 false"]);
+        assert!(memcached_exe(&c).unwrap().to_string_lossy().contains("1.6.8"), "a mais nova, e não a primeira da pasta");
+        poe("mailpit/mailpit.exe"); // instalado sem a pasta da versão, por um Elefante anterior
+        poe("mailpit/mailpit-1.31.5/mailpit.exe");
+        assert!(mailpit_exe(&c).unwrap().to_string_lossy().contains("1.31.5"));
+        assert_eq!(avisos().len(), 2, "o Mailpit já está na nova");
+        let _ = fs::remove_dir_all(&h);
+    }
+
+    #[test]
+    fn download_diferente_do_publicado_e_recusado() {
+        let f = std::env::temp_dir().join(format!("elefante-teste-conferir-{}.txt", std::process::id()));
+        fs::write(&f, "abc").unwrap();
+        let p = |sha: &str| Pkg { id: "x", label: "X".into(), url: String::new(), sha256: Some(sha.into()), mb: 0, dir: PathBuf::new(), check: "", top: String::new() };
+        assert!(conferir(&p("BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD"), &f).is_ok());
+        assert!(conferir(&p(&"0".repeat(64)), &f).unwrap_err().contains("chegou diferente"));
+        let h = hash_de(&f, "SHA512").unwrap();
+        assert_eq!(firewall::b64(&bytes_do_hex(&h)), "3a81oZNherrMQXNJriBBMRLm+k6JqX6iCp7u5ktV05ohkpkqJ0/BqDa6PCOj/uu9RU1EI2Q86A4qmslPpUyknw==");
+        let _ = fs::remove_file(&f);
+    }
+
+    // Vai à internet: as fontes que publicam o hash na hora respondem no formato esperado.
+    #[test]
+    #[ignore = "usa a internet: rode `cargo test fontes_real -- --ignored`"]
+    fn fontes_real_publicam_o_hash() {
+        for p in pkgs(&Cfg::default()).iter().filter(|p| p.id == "python") {
+            assert_eq!(sha512_do_nuget(&p.url).unwrap().len(), 88);
+        }
+        for u in ["https://getcomposer.org/download/latest-stable/composer.phar.sha256sum", "https://curl.se/ca/cacert.pem.sha256"] {
+            assert!(primeira_palavra(&baixar_texto(u, "x").unwrap()).is_some(), "{u}");
+        }
     }
 
     #[test]

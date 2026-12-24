@@ -24,7 +24,8 @@
 - **Serviços e portas** — em Ajustes, cada serviço tem a sua porta, o endereço em que escuta e se sobe com **Iniciar tudo**.
 - **Redis** — opcional, baixado em Componentes (build do projeto redis-windows, conferida pelo sha256 publicado).
 - **HTTPS local** — CA própria instalada no repositório do usuário (sem admin) e um certificado com todos os sites. Funciona no Chrome e no Edge.
-- **Componentes com um clique** — Apache, Nginx, PHP, MariaDB, Composer, HeidiSQL e Mailpit baixados das fontes oficiais.
+- **Componentes com um clique** — Apache, Nginx, PHP, MariaDB, Composer, HeidiSQL e Mailpit baixados das fontes oficiais e conferidos antes de instalar.
+- **Aviso de versão nova** — do Node, do Python e do MariaDB (na linha em uso) e do Apache, Nginx, Redis, Memcached e Mailpit (a versão que este Elefante oferece). A nova entra numa pasta ao lado da antiga, que continua na `bin`; se não iniciar, a anterior volta.
 - **Xdebug com um clique** — liga e desliga pelo app ou pela bandeja (baixa a DLL certa do xdebug.org na primeira vez).
 - **Troca de PHP pela janela** — versão ativa no Painel; em Ajustes, extensões, limites do `php.ini` e download de outras versões da lista oficial, com o sha256 conferido. Se o PHP reclamar da mudança, o `php.ini` volta como estava.
 - **Correções do PHP com um clique** — ao abrir, o app confere se saiu uma correção do PHP em uso (ex.: 8.4.27 → 8.4.28, mesmo ramo e mesmo tipo TS/NTS) e mostra um aviso com **Atualizar agora**. A versão nova recebe o seu `php.ini` e as extensões extras (como o Xdebug); a anterior continua instalada para voltar pelo Painel. Se o download falhar, nada muda.
@@ -32,13 +33,17 @@
 - **Terminal** — o atalho do Painel e o botão de cada site abrem o terminal escolhido em Ajustes (Windows Terminal, PowerShell, cmd, Git Bash ou o Cmder de `bin\cmder`), já com o PHP, o Composer, o MariaDB e o Node ativos no PATH. Só aparecem os instalados.
 - **Painel de processos** — `php artisan serve`, `npm run dev`, `queue:work`… liga e desliga por projeto, com log.
 - **Bancos de dados** — criar, copiar e apagar por banco (apagar salva um backup antes), backup automático uma vez por dia, restaurar sempre como banco novo, importar `.sql` arrastando o arquivo, e trazer bancos de uma pasta de dados antiga (de outra instalação do MariaDB) sem alterar o original.
+- **HeidiSQL já conectado** — o botão de cada banco abre o HeidiSQL direto no MariaDB deste PC, sem passar pela lista de sessões.
+- **Voltar a um ponto** — um backup pode voltar por cima do próprio banco. O estado de agora é salvo antes, e volta sozinho se o backup não entrar inteiro.
+- **Raio-X das consultas** — grava o que o site manda para o MariaDB e aponta as consultas repetidas e as que leem linhas demais. O arquivo da gravação é apagado no fim.
+- **Comparar dois bancos** — monta o SQL que deixa as tabelas de um iguais às do outro. Só mostra: o que apagaria dados vem comentado, e quem roda é você.
 - **Logs ao vivo** — servidor web, PHP, MariaDB, Mailpit, processos e o `laravel.log` de cada projeto, com filtro, execução anterior e botão de limpar. Dá para registrar as consultas do MariaDB (só as lentas ou todas) sem instalar nada no projeto.
 - **Aviso de queda** — se um serviço ou processo para sozinho, a janela abre com o aviso e o fim do log.
 - **E-mails de teste** — Mailpit em `http://localhost:8025` (SMTP na porta `1025`; as duas mudam em Ajustes).
 - **Bandeja do sistema** — menu com serviços, sites, troca de versão do PHP e opção de iniciar com o Windows.
 - **Quem está na porta?** — mostra qual programa ocupa a 80/443/3306 e permite encerrá-lo.
 - **PATH do Windows** — põe as versões ativas (PHP, Composer, MariaDB, Node, Apache, Nginx) no PATH do usuário, pelo botão **Recarregar agora** (Ajustes) e pelo menu **Ferramentas**, ou sozinho ao abrir o Elefante e ao trocar de versão (Ajustes → *Manter as versões ativas no PATH do Windows*). Recarregar tira o que o Elefante pôs antes e as pastas apagadas da bin (ex.: um PHP removido à mão), e põe as versões ativas, num passo só. Fora disso não mexe em nada: o resto do seu PATH fica igual. Não precisa de admin.
-- **Bloqueio de rede por versão** — bloqueia entrada e/ou saída de um executável específico (ex.: só o PHP 8.5, não o 8.4) no Firewall do Windows, para simular falta de internet. Veja abaixo.
+- **Simular sem internet** — corta a rede do PHP, do Node ou do Python por um tempo, inteira, só a internet ou só um endereço, com um aviso no topo enquanto durar. Também há regras fixas por executável. Veja abaixo.
 - **Pastas de outra instalação** — em Ajustes, a pasta bin e a pasta dos sites podem apontar para outra instalação organizada do mesmo jeito (`bin\<programa>\<versão>`). Na primeira execução o Elefante usa sempre as pastas dele, em `C:\elefante`.
 
 Por padrão tudo escuta só em `127.0.0.1`: nada fica exposto para a rede, e o app não envia dados para nenhum servidor. Para testar no celular, mude o endereço de um serviço para `0.0.0.0` em **Ajustes → Serviços e portas**: o Painel mostra o IP deste PC na rede (os endereços `.lvh.me` só abrem no próprio PC).
@@ -79,7 +84,7 @@ Pelo Windows, em **Configurações → Aplicativos → Elefante → Desinstalar*
 |------------|---------|
 | Apache     | 2.4.66  |
 | Nginx      | 1.28.0  |
-| PHP        | 8.4.28 (TS) |
+| PHP        | 8.4.29 (TS) |
 | MariaDB    | 10.6.28 |
 | Xdebug     | 3.5.3   |
 | HeidiSQL   | 12.21   |
@@ -129,7 +134,7 @@ As ações por banco (copiar, apagar, restaurar, backup automático e registro d
 cd src-tauri && cargo test bancos_real -- --ignored
 ```
 
-E os serviços (nome de site desconhecido recusado, pedidos simultâneos no `php-cgi`, MariaDB desligado direito depois de trocar a porta), com o Apache, o Nginx, o PHP 8.4 e o MariaDB de `C:\elefante\bin` em portas livres. Rode com o Nginx do Elefante parado:
+E os serviços (nome de site desconhecido recusado, pedidos simultâneos no `php-cgi`, MariaDB desligado direito depois de trocar a porta, Redis que guarda as últimas chaves ao parar, PHP lento no Apache, envio grande no Nginx e projeto novo que o Composer deixa pela metade), com o Apache, o Nginx, o PHP 8.4, o Redis e o MariaDB de `C:\elefante\bin` em portas livres. Rode com o Nginx do Elefante parado:
 
 ```bash
 cd src-tauri && cargo test servico_real -- --ignored --test-threads=1
@@ -155,13 +160,21 @@ Na primeira execução é criado um `config.json` na pasta de dados do app (`%AP
 | `auto_start` | `false`            | Inicia os serviços ao abrir o app      |
 | `env_auto`   | `false`            | Trocar a versão ativa também atualiza o PATH do Windows |
 | `backups`    | `C:/elefante/backups` | Pasta dos backups de banco          |
-| `backup_auto` | `true`            | Um backup a cada 24 h com o MariaDB ligado; guarda os 5 últimos automáticos |
+| `backup_auto` | `true`            | Um backup a cada 24 h com o MariaDB ligado; guarda os 5 últimos automáticos e, se o backup de um banco vier falhando, a última cópia dele |
 
 Também dá pra mudar tudo isso pela tela de preferências. Bancos, certificados e logs também ficam nessa pasta. Os backups ficam fora dela de propósito: ao desinstalar, a opção de apagar os dados do app remove essa pasta inteira.
 
 ## 🛡️ Bloqueio de rede (Firewall)
 
-Na tela **Bloqueio de rede** (ou bandeja → Ferramentas), escolha a ferramenta, a versão instalada (ativa ou não) e a direção: **Entrada**, **Saída** ou **Ambas** (duas regras independentes). Também dá pra informar qualquer `.exe` (personalizado).
+A tela **Bloqueio de rede** (ou bandeja → Ferramentas) tem dois jeitos.
+
+**Simular sem internet:** marque quem fica sem (PHP e sites, Node.js, Python), o que bloquear e por quanto tempo.
+
+- Entram todas as versões instaladas de quem você marcar: trocar a versão no meio não devolve a internet (uma versão baixada durante a simulação fica de fora). Com PHP TS, quem roda o PHP é o próprio Apache, então todos os sites dele ficam sem internet juntos.
+- **Só a internet** deixa a rede local de fora (`10.x`, `172.16–31.x`, `192.168.x`, `100.64–127.x`): um banco ou servidor da sua rede continua respondendo. **Só um endereço** aceita IP, faixa (`10.0.0.0/24`) ou nome; o nome vira os IPs que ele tem naquela hora.
+- O Windows pede administrador uma vez, ao ligar. O bloqueio acaba no fim do prazo, em **Liberar agora** ou ao fechar o Elefante. Se o PC desligar no meio, o aviso do topo continua lá para você liberar.
+
+**Regras fixas:** valem até você desligar. Escolha a ferramenta, a versão instalada (ativa ou não) e a direção: **Entrada**, **Saída** ou **Ambas** (duas regras independentes). Também dá pra informar qualquer `.exe` (personalizado).
 
 - Cada regra fica presa ao **caminho do executável** escolhido. Trocar a versão ativa não move nada; se o `.exe` sumir, a regra avisa "executável não encontrado" e não é passada para outra versão.
 - As regras ficam no próprio Firewall (sobrevivem a reinícios), no grupo **Elefante**. Regras de outros programas nunca são lidas nem alteradas.
@@ -186,7 +199,7 @@ elefante/
     │   ├── dbtools.rs     # Ações por banco, backups, importação e registro de consultas
     │   ├── menu.rs        # Menu da bandeja
     │   ├── envpath.rs     # PATH do Windows com as versões ativas
-    │   ├── firewall.rs    # Bloqueio de rede por executável/versão
+    │   ├── firewall.rs    # Simulação sem internet e bloqueio de rede por executável
     │   └── extras.rs      # Portas, VC++, autostart, logs, arquivo hosts
     └── tauri.conf.json
 ```
@@ -194,8 +207,8 @@ elefante/
 ## 🔒 Segurança
 
 - Todos os serviços escutam só em `127.0.0.1` até você mudar isso em **Ajustes → Serviços e portas**.
-- Os componentes vêm só das fontes oficiais; o PHP e o Redis têm o sha256 conferido antes de instalar.
-- O app não coleta nem envia dados. As únicas conexões externas são os downloads dos componentes e a consulta à lista de versões do PHP (`downloads.php.net`).
+- Os componentes vêm só das fontes oficiais, e o arquivo baixado é conferido antes de instalar: pelo sha256 publicado (SHA512 no Python), ou pela assinatura digital do programa no ngrok. As exceções, que não têm hash publicado, são as DLLs do Xdebug e da extensão memcached.
+- O app não coleta nem envia dados. As únicas conexões externas são os downloads dos componentes e as consultas de versão e de hash nos sites deles.
 - O MariaDB sem senha é pensado para desenvolvimento local. Não exponha a porta 3306 na rede com o `root` sem senha.
 
 Achou uma falha de segurança? Abra uma [issue](https://github.com/Rick-Dev-Br/elefante/issues) sem os detalhes da exploração e peça um contato.

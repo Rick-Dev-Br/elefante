@@ -289,10 +289,7 @@ fn agir(app: &AppHandle, id: &str) -> Result<(), String> {
                     do_stop(&st, s); // para também o que foi ligado à mão sem estar marcado
                 }
             } else {
-                for s in marcados(&c) {
-                    do_start(&st, s)?;
-                }
-                procs::start_autorun(&st)?;
+                iniciar_marcados(app);
             }
         }
         "open:config" => notepad(&st.home.join("config.json"))?,
@@ -364,6 +361,10 @@ pub fn watch(app: AppHandle) {
                 running(&st, &k);
             }
             let caidos = std::mem::take(&mut *st.caidos.lock().unwrap());
+            // só numa queda, e não a cada ciclo: o recarregar para e volta o servidor, e ali o link público tem que seguir
+            if caidos.iter().any(|s| s == "apache" || s == "nginx") {
+                ngrok::conferir(&st);
+            }
             for svc in caidos {
                 erro(&app, &aviso_de_queda(&st, &svc));
             }

@@ -40,7 +40,7 @@
     --shadow:0 1px 2px rgba(15,23,42,.06), 0 10px 30px rgba(15,23,42,.12);
   }
   :root {
-    --duration-fast:120ms; --duration-default:200ms; --duration-slow:320ms;
+    --duration-fast:120ms; --duration-default:200ms; --duration-slow:320ms; --mov:220ms cubic-bezier(.4,0,.2,1);
     --ease-out:cubic-bezier(0,0,.2,1); --ease-in:cubic-bezier(.4,0,1,1); --ease-in-out:cubic-bezier(.4,0,.2,1);
     --font:"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,sans-serif;
     --font-display:"Segoe UI Variable Display","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
@@ -89,6 +89,17 @@
   .view { display:none; animation:entra var(--duration-default) var(--ease-out) }
   body[data-view="painel"] #v-painel, body[data-view="sites"] #v-sites, body[data-view="bancos"] #v-bancos, body[data-view="processos"] #v-processos, body[data-view="logs"] #v-logs, body[data-view="firewall"] #v-firewall, body[data-view="ajustes"] #v-ajustes, body[data-view="php"] #v-php { display:block }
   @keyframes entra { from { opacity:0; transform:translateY(6px) } to { opacity:1; transform:none } }
+  /* a tela que sai fica por cima, some e libera o lugar */
+  .view.saindo { display:block; position:absolute; left:0; right:0; padding:inherit; padding-top:0; pointer-events:none; animation:sai 140ms var(--ease-in) forwards }
+  @keyframes sai { to { opacity:0; transform:translateY(-6px) } }
+  /* abrir e fechar: o mesmo movimento, ida e volta, só trocando o atributo hidden */
+  :root { interpolate-size:allow-keywords }
+  .banner, .pedir, .abre { overflow:clip; transition:height var(--mov), opacity var(--mov), padding-block var(--mov), margin-block var(--mov), border-block-width var(--mov), min-height var(--mov), display var(--mov) allow-discrete }
+  .banner[hidden], .pedir[hidden], .abre[hidden] { height:0; min-height:0; opacity:0; padding-block:0; margin-block:0; border-block-width:0 }
+  @starting-style { :root :is(.banner, .pedir, .abre) { height:0; min-height:0; opacity:0; padding-block:0; margin-block:0; border-block-width:0 } }
+  pre.abre:not([hidden]) { overflow:auto } /* o log e o SQL são maiores que a caixa: sem isto, o fim fica cortado */
+  details::details-content { height:0; opacity:0; overflow:clip; transition:height var(--mov), opacity var(--mov), content-visibility var(--mov) allow-discrete }
+  details[open]::details-content { height:auto; opacity:1 }
   h2 { margin:26px 0 10px; font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.09em; color:var(--subtle) }
   h2:first-child { margin-top:0 }
   .sub { color:var(--muted); margin:-4px 0 14px }
@@ -110,6 +121,11 @@
   .tile.loading::before { width:16px; height:16px; margin:2px; color:var(--accent-fg) } .toast .spin { width:15px; height:15px; color:var(--accent-fg) }
   @keyframes gira { to { transform:rotate(360deg) } }
 
+  /* ---------- carregando: linhas cinza no lugar da lista ---------- */
+  .esq { display:flex; align-items:center; gap:14px; padding:12px 16px; border-bottom:1px solid var(--border) } .esq:last-child { border-bottom:0 }
+  .esq i { height:11px; border-radius:6px; background:var(--surface-3); animation:pulsa .8s var(--ease-in-out) infinite alternate }
+  .esq i:first-child { width:36px; height:36px; border-radius:10px } .esq i:nth-child(2) { flex:0 1 34% } .esq i:last-child { width:64px; margin-left:auto }
+
   /* ---------- listas / grupos ---------- */
   .group { background:var(--surface); border:1px solid var(--border); border-radius:12px; overflow:hidden }
   .row-i { display:flex; align-items:center; gap:14px; padding:12px 16px; border-bottom:1px solid var(--border); transition:background-color var(--duration-fast) var(--ease-out) }
@@ -125,6 +141,11 @@
   .switch[aria-checked="true"] { background:var(--ok); border-color:transparent } .switch[aria-checked="true"]::after { transform:translateX(18px); background:#fff }
   .switch:disabled { cursor:default } .switch.pending::after { animation:pulsa .8s var(--ease-in-out) infinite alternate }
   @keyframes pulsa { to { opacity:.45 } }
+  .painel { display:grid; grid-template-columns:1fr 1fr; gap:0 16px } .painel > section { display:flex; flex-direction:column; min-width:0 } .painel h2 { margin-top:0 }
+  .painel > section > .group { flex:1; display:flex; flex-direction:column } .painel > section > .group > .row-i { flex:1 }
+  .painel > .larga { grid-column:1/-1; margin-top:22px } .painel > .larga > .group { display:grid; grid-template-columns:1fr 1fr; grid-auto-flow:dense }
+  .larga .row-i:nth-of-type(2n+1) { border-right:1px solid var(--border) } .larga .row-i:nth-of-type(n+3) { border-bottom:0 } .larga .pedir { grid-column:1/-1; border-top:1px solid var(--border); border-bottom:0 }
+  .larga .grow .field { height:28px; margin-top:4px; font-size:12px }
   .tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(118px, 1fr)); gap:10px }
   .tile { display:flex; flex-direction:column; align-items:flex-start; gap:12px; padding:14px; border-radius:12px; background:var(--surface); border:1px solid var(--border); color:var(--text); text-align:left; font-weight:500;
           transition:background-color var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out), transform 90ms var(--ease-out) }
@@ -178,17 +199,35 @@
 
   /* ---------- aviso e toasts ---------- */
   .banner { display:flex; gap:12px; align-items:center; margin-bottom:18px; padding:12px 16px; border-radius:12px; background:var(--warn-tint); border:1px solid var(--warn); color:var(--text) }
-  .banner .ic { color:var(--warn) } .banner a { color:var(--warn); font-weight:600; cursor:pointer }
+  .banner .grow b { display:inline } .banner .ic { color:var(--warn) } .banner a { color:var(--warn); font-weight:600; cursor:pointer }
   #toasts { position:fixed; right:18px; bottom:18px; display:flex; flex-direction:column; gap:10px; z-index:20; width:min(380px, calc(100vw - 36px)) }
   .toast { display:flex; align-items:flex-start; gap:12px; padding:12px 12px 12px 14px; border-radius:12px; background:var(--surface-3); border:1px solid var(--border-strong); box-shadow:var(--shadow); animation:toast-in var(--duration-default) var(--ease-out); transform-origin:bottom right }
-  .toast.out { animation:toast-out 150ms var(--ease-in) forwards }
+  .toast.out { animation:toast-in var(--duration-default) var(--ease-out) reverse forwards }
   @keyframes toast-in { from { opacity:0; transform:translateY(10px) scale(.97) } to { opacity:1; transform:none } }
-  @keyframes toast-out { to { opacity:0; transform:translateY(4px) scale(.98) } }
   .toast .t-ic { margin-top:1px; color:var(--muted) } .toast.ok .t-ic { color:var(--ok) } .toast.err .t-ic { color:var(--danger) }
   .toast .t-msg { flex:1; min-width:0; white-space:pre-wrap; word-break:break-word; font-size:12.5px; line-height:1.5 } .toast .t-body { flex:1; min-width:0; display:flex; flex-direction:column; align-items:flex-start; gap:10px }
   .toast.err { border-color:var(--danger-tint) }
 
+  /* ---------- raio-X, comparar e simulação ---------- */
+  .consulta { padding:12px 16px; border-bottom:1px solid var(--border) } .consulta:last-child { border-bottom:0 }
+  .consulta code { display:block; font:12px/1.5 var(--mono); color:var(--text); overflow-wrap:anywhere; max-height:7.5em; overflow:auto; user-select:text }
+  .opcoes { display:flex; flex-wrap:wrap; gap:4px 22px } .seg { flex-wrap:wrap }
+  .nota { color:var(--subtle); font-size:12px; margin:0 }
+  .group > .bk:last-child > summary, .group > .bk[open]:last-child > .form-grid { border-bottom:0 } .bk > .form-grid { border:0; border-radius:0 }
+
   @media (max-width: 860px) { .app { grid-template-columns:64px 1fr } .nav span, .brand div, .sign, .nav .count { display:none } .nav { justify-content:center; padding:0 } .brand { justify-content:center; padding-bottom:14px } main { padding:18px } }
+  /* pela largura do conteúdo, e não da janela: a barra lateral muda de tamanho no meio do caminho */
+  main { container-type:inline-size }
+  @container (max-width: 640px) {
+    .painel, .painel > .larga > .group { grid-template-columns:1fr } .painel > section + section { margin-top:22px }
+    .larga .row-i:nth-of-type(n) { border-right:0; border-bottom:1px solid var(--border) } .larga .row-i:last-child { border-bottom:0 }
+    .form-grid { grid-template-columns:1fr; gap:6px } .form-grid > :is(.field, .line, .seg, .check, div) { margin-bottom:8px } .form-grid > span:empty { display:none } .form-grid .span2 { grid-column:1 }
+    .form-grid .line { flex-wrap:wrap }
+    .svc-grid { grid-template-columns:1fr 92px auto 92px } .svc-grid > .cab, .svc-grid > .cab ~ span:nth-of-type(5) { display:none } .svc-grid > .check { grid-column:1/-1; margin-top:6px; font-weight:600 }
+    .toolbar, .pedir, .row-i, .site { flex-wrap:wrap } .toolbar .field { max-width:none; flex:1 1 200px } .toolbar .sp { display:none }
+    .row-i > .grow, .site > .grow { flex:1 1 180px } .pedir label { flex-basis:100%; white-space:normal }
+  }
+  @container (max-width: 520px) { .top { flex-wrap:wrap } .top h1 { flex-basis:100% } }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important } }
 </style>
 </head>
@@ -273,6 +312,11 @@
       <svg class="ic"><use href="#i-alert"/></svg>
       <div>O arquivo de configuração ficou ilegível, e o Elefante está usando os valores padrão. Uma cópia dele está em <b>config.json.bak</b>, na pasta de dados. <a id="cfg_ruim_bt">Confira os Ajustes</a> e clique em Salvar.</div>
     </div>
+    <div class="banner" id="bloqueio" role="status" hidden>
+      <svg class="ic"><use href="#i-shield"/></svg>
+      <div class="grow" id="bloqueio_tx"></div>
+      <button class="btn small" id="bloqueio_bt"></button>
+    </div>
     <div class="banner" id="atualizacao" hidden>
       <svg class="ic"><use href="#i-download"/></svg>
       <div id="atualizacao_tx"></div>
@@ -283,24 +327,30 @@
     </div>
     <div class="banner" id="atualizacoes" hidden>
       <svg class="ic"><use href="#i-download"/></svg>
-      <div id="atualizacoes_tx"></div>
+      <div class="grow" id="atualizacoes_tx"></div>
+      <button class="btn icon" id="atualizacoes_x" title="Esconder até abrir o Elefante de novo" aria-label="Esconder as versões novas"><svg class="ic sm"><use href="#i-x"/></svg></button>
     </div>
 
     <!-- ===== PAINEL ===== -->
     <section class="view" id="v-painel">
-      <h2>Serviços</h2>
-      <div class="group">
+      <div class="painel">
+        <section><h2>Servidores</h2><div class="group">
         <div class="row-i" id="s-apache"><div class="ico-tile"><svg class="ic"><use href="#i-globe"/></svg><i class="st"></i></div><div class="grow"><b>Apache</b><small id="p-apache">…</small></div><button class="switch" role="switch" aria-checked="false" aria-label="Apache" data-svc="apache"></button></div>
         <div class="row-i" id="s-nginx"><div class="ico-tile"><svg class="ic"><use href="#i-globe"/></svg><i class="st"></i></div><div class="grow"><b>Nginx</b><small id="p-nginx">…</small></div><button class="switch" role="switch" aria-checked="false" aria-label="Nginx" data-svc="nginx"></button></div>
-        <div class="row-i" id="s-php"><div class="ico-tile"><svg class="ic"><use href="#i-box"/></svg></div><div class="grow"><b>PHP</b><small>Versão usada pelo servidor web, pelo terminal e pelos processos</small></div><select class="field php-ver" id="php_ver" aria-label="Versão do PHP" style="width:auto;max-width:270px"></select></div>
-        <div class="row-i"><div class="ico-tile"><svg class="ic"><use href="#i-code"/></svg></div><div class="grow"><b>Node.js</b><small>Versão do terminal, dos processos e do PATH</small></div><select class="field" id="node_ver" aria-label="Versão do Node.js" style="width:auto;max-width:270px"></select><button class="btn icon" data-baixar-versao="node" title="Baixar outra versão do Node.js" aria-label="Baixar outra versão do Node.js"><svg class="ic"><use href="#i-download"/></svg></button></div>
-        <div class="row-i"><div class="ico-tile"><svg class="ic"><use href="#i-code"/></svg></div><div class="grow"><b>Python</b><small>Versão do terminal, dos processos e do PATH</small></div><select class="field" id="python_ver" aria-label="Versão do Python" style="width:auto;max-width:270px"></select><button class="btn icon" data-baixar-versao="python" title="Baixar outra versão do Python" aria-label="Baixar outra versão do Python"><svg class="ic"><use href="#i-download"/></svg></button></div>
+        <div class="row-i" id="s-mailpit"><div class="ico-tile"><svg class="ic"><use href="#i-mail"/></svg><i class="st"></i></div><div class="grow"><b>Mailpit</b><small id="p-mailpit">…</small></div><button class="switch" role="switch" aria-checked="false" aria-label="Mailpit" data-svc="mailpit"></button></div>
+        </div></section>
+        <section><h2>Bancos e cache</h2><div class="group">
         <div class="row-i" id="s-mysql"><div class="ico-tile"><svg class="ic"><use href="#i-db"/></svg><i class="st"></i></div><div class="grow"><b>MariaDB</b><small id="p-mysql">…</small></div><button class="switch" role="switch" aria-checked="false" aria-label="MariaDB" data-svc="mysql"></button></div>
         <div class="row-i" id="s-postgres"><div class="ico-tile"><svg class="ic"><use href="#i-db"/></svg><i class="st"></i></div><div class="grow"><b>PostgreSQL</b><small id="p-postgres">…</small></div><button class="switch" role="switch" aria-checked="false" aria-label="PostgreSQL" data-svc="postgres"></button></div>
         <div class="row-i" id="s-redis"><div class="ico-tile"><svg class="ic"><use href="#i-layers"/></svg><i class="st"></i></div><div class="grow"><b>Redis</b><small id="p-redis">…</small></div><button class="switch" role="switch" aria-checked="false" aria-label="Redis" data-svc="redis"></button></div>
         <div class="row-i" id="s-memcached"><div class="ico-tile"><svg class="ic"><use href="#i-box"/></svg><i class="st"></i></div><div class="grow"><b>Memcached</b><small id="p-memcached">…</small></div><button class="switch" role="switch" aria-checked="false" aria-label="Memcached" data-svc="memcached"></button></div>
-        <div class="row-i" id="s-mailpit"><div class="ico-tile"><svg class="ic"><use href="#i-mail"/></svg><i class="st"></i></div><div class="grow"><b>Mailpit</b><small id="p-mailpit">…</small></div><button class="switch" role="switch" aria-checked="false" aria-label="Mailpit" data-svc="mailpit"></button></div>
+        </div></section>
+        <section class="larga"><h2>Linguagens</h2><div class="group">
+        <div class="row-i" id="s-php"><div class="ico-tile"><svg class="ic"><use href="#i-box"/></svg></div><div class="grow"><b title="Usado pelo servidor web, pelo terminal e pelos processos">PHP</b><select class="field php-ver" id="php_ver" aria-label="Versão do PHP"></select></div></div>
+        <div class="row-i"><div class="ico-tile"><svg class="ic"><use href="#i-code"/></svg></div><div class="grow"><b title="Usado no terminal, nos processos e no PATH">Node.js</b><select class="field" id="node_ver" aria-label="Versão do Node.js"></select></div><button class="btn icon" data-baixar-versao="node" title="Baixar outra versão do Node.js" aria-label="Baixar outra versão do Node.js"><svg class="ic"><use href="#i-download"/></svg></button></div>
+        <div class="row-i"><div class="ico-tile"><svg class="ic"><use href="#i-code"/></svg></div><div class="grow"><b title="Usado no terminal, nos processos e no PATH">Python</b><select class="field" id="python_ver" aria-label="Versão do Python"></select></div><button class="btn icon" data-baixar-versao="python" title="Baixar outra versão do Python" aria-label="Baixar outra versão do Python"><svg class="ic"><use href="#i-download"/></svg></button></div>
         <div class="row-i xd-row"><div class="ico-tile"><svg class="ic"><use href="#i-code"/></svg><i class="st"></i></div><div class="grow"><b>Xdebug</b><small class="xd-tx">…</small></div><button class="switch" role="switch" aria-checked="false" aria-label="Xdebug" data-xdebug></button></div>
+        </div></section>
       </div>
 
       <h2>Atalhos</h2>
@@ -312,7 +362,7 @@
         <button class="tile" id="www"><svg class="ic"><use href="#i-folder"/></svg>Pasta dos sites</button>
         <button class="tile" id="diag_bt" title="Confere portas, Visual C++, versões, hosts, PATH e certificado"><svg class="ic"><use href="#i-activity"/></svg>Diagnóstico</button>
       </div>
-      <div class="group" id="diag" hidden style="margin-top:14px"></div>
+      <div class="group abre" id="diag" hidden style="margin-top:14px"></div>
 
       <h2>Novo projeto</h2>
       <form class="newproj" id="new" autocomplete="off">
@@ -323,12 +373,12 @@
           <button type="button" class="chip" data-kind="wordpress" aria-pressed="false">WordPress</button>
           <button type="button" class="chip" data-kind="git" aria-pressed="false">Clonar do Git</button>
         </div>
-        <input class="field" id="purl" placeholder="https://github.com/usuario/projeto.git…" spellcheck="false" aria-label="Endereço do repositório" hidden>
+        <input class="field abre" id="purl" placeholder="https://github.com/usuario/projeto.git…" spellcheck="false" aria-label="Endereço do repositório" hidden>
         <div class="line">
           <input class="field" id="pname" placeholder="nome-do-projeto…" spellcheck="false" aria-label="Nome do projeto" required>
           <button class="btn primary" id="create"><svg class="ic sm"><use href="#i-plus"/></svg>Criar</button>
         </div>
-        <div class="msgline" id="msg" hidden></div>
+        <div class="msgline abre" id="msg" hidden></div>
       </form>
     </section>
 
@@ -361,6 +411,18 @@
       </div>
       <div class="group" id="dbs"></div>
       <div class="msgline" id="dbmsg"></div>
+      <h2>Raio-X das consultas</h2>
+      <p class="sub">Grava o que o MariaDB recebe enquanto você usa o site e mostra as consultas repetidas e as que leem linhas demais.</p>
+      <div class="toolbar"><button class="btn" id="rx_bt"><svg class="ic sm"><use href="#i-play"/></svg><span id="rx_bt_tx">Gravar</span></button><span id="rx_info" style="color:var(--subtle)"></span></div>
+      <div class="group abre" id="rx" hidden></div>
+      <h2>Comparar dois bancos</h2>
+      <p class="sub">Compara as tabelas e monta o SQL que falta no segundo. Nada é executado: você confere e roda.</p>
+      <div class="form-grid">
+        <label for="cmp_modelo">Banco certo</label><select class="field" id="cmp_modelo"></select>
+        <label for="cmp_alvo">Banco a acertar</label><select class="field" id="cmp_alvo"></select>
+        <span></span><div class="line"><button class="btn" id="cmp_bt"><svg class="ic sm"><use href="#i-search"/></svg>Comparar</button><button class="btn" id="cmp_copiar" hidden><svg class="ic sm"><use href="#i-copy"/></svg>Copiar SQL</button><span id="cmp_info" style="color:var(--subtle)"></span></div>
+      </div>
+      <pre class="abre" id="cmp_sql" tabindex="0" aria-label="SQL da diferença" hidden></pre>
       <h2>Backups</h2>
       <div class="toolbar"><span id="bk_info" style="color:var(--subtle)"></span><span class="sp"></span><button class="btn" id="bk_pasta"><svg class="ic sm"><use href="#i-folder"/></svg>Abrir pasta</button></div>
       <div class="group" id="bks"></div>
@@ -392,7 +454,7 @@
       </form>
       <datalist id="pr_cmds"><option value="php artisan serve --port=8000"><option value="php artisan queue:work"><option value="php artisan schedule:work"><option value="npm run dev"><option value="npm run build"></datalist>
       <datalist id="pr_dirs"></datalist>
-      <pre id="plogout" hidden></pre>
+      <pre class="abre" id="plogout" hidden></pre>
     </section>
 
     <!-- ===== LOGS ===== -->
@@ -422,8 +484,22 @@
 
     <!-- ===== BLOQUEIO DE REDE (Firewall do Windows) ===== -->
     <section class="view" id="v-firewall">
-      <p class="sub">Bloqueia a rede de um executável específico (uma versão) no Firewall do Windows, para simular falta de internet. Cada ação pede permissão de administrador. O Firewall não filtra 127.0.0.1: os sites locais continuam abrindo.</p>
-      <h2>Novo bloqueio</h2>
+      <h2>Simular sem internet</h2>
+      <form class="form-grid" id="sim" autocomplete="off">
+        <span>Quem fica sem</span><div><div class="opcoes" id="sim_quem"></div><p class="nota abre" id="sim_nota" hidden>O PHP roda dentro do Apache: todos os sites do Apache ficam sem internet juntos.</p></div>
+        <span>O que bloquear</span><div class="seg" id="sim_alc" role="group" aria-label="O que bloquear">
+          <button type="button" class="chip" data-v="internet" aria-pressed="true" title="Bancos e servidores da sua rede continuam respondendo">Só a internet</button>
+          <button type="button" class="chip" data-v="tudo" aria-pressed="false" title="Internet e rede local">Toda a rede</button>
+          <button type="button" class="chip" data-v="endereco" aria-pressed="false" title="Uma API ou um servidor">Só um endereço</button>
+        </div>
+        <label for="sim_end" id="sim_end_r" hidden>Endereço</label><input class="field abre" id="sim_end" placeholder="api.exemplo.com ou 10.0.0.5…" spellcheck="false" hidden>
+        <span>Por quanto tempo</span><div class="seg" id="sim_min" role="group" aria-label="Por quanto tempo">
+          <button type="button" class="chip" data-v="5" aria-pressed="true">5 min</button><button type="button" class="chip" data-v="15" aria-pressed="false">15 min</button><button type="button" class="chip" data-v="60" aria-pressed="false">1 hora</button><button type="button" class="chip" data-v="0" aria-pressed="false">Até eu liberar</button>
+        </div>
+        <span></span><div class="line"><button class="btn primary" id="sim_go"><svg class="ic sm"><use href="#i-shield"/></svg>Bloquear agora</button><span class="nota">O Windows pede administrador uma vez. Os sites locais continuam abrindo, e fechar o Elefante libera a rede.</span></div>
+      </form>
+      <h2>Regras fixas</h2>
+      <div class="group" style="margin-bottom:14px"><details class="bk" id="fw_fixa"><summary><b id="fw_fixa_tx">Bloquear um executável específico</b><span class="sp"></span><span class="meta-r">vale até você desligar</span></summary>
       <form class="form-grid" id="fwnew" autocomplete="off">
         <label for="fw_tool">Ferramenta</label><select class="field" id="fw_tool"></select>
         <label for="fw_ver">Versão</label><div class="line"><select class="field" id="fw_ver"></select><span class="tag" id="fw_tag"></span></div>
@@ -433,9 +509,10 @@
           <button type="button" class="chip" data-dir="out" aria-pressed="true">Saída</button>
           <button type="button" class="chip" data-dir="both" aria-pressed="false" id="fw_both">Ambas</button>
         </div>
+        <label for="fw_alc">O que bloquear</label><select class="field" id="fw_alc"><option value="tudo">Toda a rede</option><option value="internet">Só a internet (a rede local continua)</option><option value="endereco">Só um endereço</option></select>
+        <label for="fw_end" id="fw_end_r" hidden>Endereço</label><input class="field abre" id="fw_end" placeholder="api.exemplo.com ou 10.0.0.5…" spellcheck="false" hidden>
         <span></span><div class="line"><button class="btn primary" id="fw_go"><svg class="ic sm"><use href="#i-shield"/></svg><span id="fw_go_tx">Bloquear</span></button><button type="button" class="btn" id="fw_cancel" hidden>Cancelar edição</button></div>
-      </form>
-      <h2>Regras do Elefante</h2>
+      </form></details></div>
       <div class="toolbar"><span style="color:var(--subtle)">Só as regras criadas aqui (grupo “Elefante” no Firewall); as outras nunca são alteradas.</span><span class="sp"></span><button class="btn" id="fw_refresh"><svg class="ic sm"><use href="#i-refresh"/></svg>Atualizar</button></div>
       <div class="group" id="fwlist"></div>
     </section>
@@ -511,6 +588,16 @@ const $ = (id) => document.getElementById(id);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ic = (n, c = '') => `<svg class="ic ${c}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Linhas cinza no lugar da lista vazia, só quando a resposta passa de 120 ms. Lista que já tem conteúdo fica como está.
+async function carregando(caixa, fn) {
+  const t = caixa.children.length ? 0 : setTimeout(() => { caixa.innerHTML = '<div class="esq"><i></i><i></i><i></i></div>'.repeat(3); caixa.setAttribute('aria-busy', 'true'); }, 120);
+  try { return await fn(); } finally { clearTimeout(t); if (caixa.getAttribute('aria-busy')) { caixa.removeAttribute('aria-busy'); caixa.innerHTML = ''; caixa.animate([{ opacity: 0 }, { opacity: 1 }], 200); } }
+}
+// Botões em que vale um só: devolve quem lê a escolha e avisa quando ela muda
+function escolha(id, aoMudar = () => {}) {
+  $(id).addEventListener('click', (e) => { const c = e.target.closest('.chip'); if (!c) return; $$('.chip', $(id)).forEach((x) => x.setAttribute('aria-pressed', x === c)); aoMudar(c.dataset.v); });
+  return () => $$('.chip', $(id)).find((c) => c.getAttribute('aria-pressed') === 'true').dataset.v;
+}
 let cur = null, busy = 0, sitesSig = '', phpSig = '', vcSig = '', ferrSig = '';
 const fmtMb = (mb) => (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb} MB`).replace('.', ',');
 
@@ -521,7 +608,7 @@ function toast(msg, kind = 'info', opts = {}) {
   const el = document.createElement('div');
   el.innerHTML = `<span class="t-ic"></span><div class="t-body"><div class="t-msg"></div></div><button class="btn icon small" aria-label="Fechar">${ic('x', 'sm')}</button>`;
   let timer = 0;
-  const close = () => { clearTimeout(timer); if (el.classList.contains('out')) return; el.classList.add('out'); setTimeout(() => el.remove(), 160); };
+  const close = () => { clearTimeout(timer); if (el.classList.contains('out')) return; el.classList.add('out'); setTimeout(() => el.remove(), 200); };
   const pinta = (m, k) => {
     // fechado no X (ou tirado pelo limite) antes de acabar: o erro aparece num aviso novo
     if (k === 'err' && el.dataset.k && (!el.isConnected || el.classList.contains('out'))) return toast(m, 'err');
@@ -567,9 +654,12 @@ function fail(e, t = null, registrar = true) {
 /* ---------- navegação ---------- */
 const TITULOS = { painel: 'Painel', sites: 'Sites', php: 'PHP', bancos: 'Bancos de dados', processos: 'Processos', logs: 'Logs', firewall: 'Bloqueio de rede', ajustes: 'Ajustes' };
 function go(v) {
+  const sai = $('v-' + document.body.dataset.view), entra = $('v-' + v);
+  entra.classList.remove('saindo');
+  if (sai !== entra) { sai.style.top = sai.offsetTop + 'px'; sai.classList.add('saindo'); setTimeout(() => sai.classList.remove('saindo'), 140); }
   document.body.dataset.view = v; $('title').textContent = TITULOS[v];
   $$('.nav[data-go]').forEach((b) => { if (b.dataset.go === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
-  $('v-' + v).style.animation = 'none'; void $('v-' + v).offsetWidth; $('v-' + v).style.animation = '';
+  entra.style.animation = 'none'; void entra.offsetWidth; entra.style.animation = '';
   if (v === 'sites') { renderSites(true); loadSitesInfo(); } if (v === 'bancos') loadDbs(); if (v === 'processos') loadProcs(); if (v === 'logs') abrirLogs().catch(fail); if (v === 'firewall') loadFw().catch(fail); if (v === 'ajustes') { loadPrefs().catch(fail); loadComps().catch(fail); } if (v === 'php') { loadPhp().catch(fail); loadPhpPainel().catch(fail); } if (v === 'painel') loadPhpPainel().catch(fail);
 }
 $$('.nav[data-go]').forEach((b) => b.addEventListener('click', () => go(b.dataset.go)));
@@ -589,7 +679,9 @@ const tudoNoAr = (s) => s.iniciar.length > 0 && s.iniciar.every((x) => s[x]);
 // "ip:porta" de cada porta. Quem escuta em 0.0.0.0 aparece com o IP deste PC na rede: é o que se abre de outro aparelho.
 function enderecos(s, svc) {
   const l = s.enderecos[svc] || [], rede = l.some((e) => e.startsWith('0.0.0.0:'));
-  return l.map((e) => (e.startsWith('0.0.0.0:') && s.ip_rede ? s.ip_rede + e.slice(7) : e)).join(' · ') + (rede ? ' · aberto na rede local' : '');
+  // o mesmo IP em duas portas aparece uma vez só
+  const ip = (e) => e.slice(0, e.lastIndexOf(':')), naRede = l.map((e) => (e.startsWith('0.0.0.0:') && s.ip_rede ? s.ip_rede + e.slice(7) : e));
+  return naRede.map((e, i) => (i && ip(e) === ip(naRede[i - 1]) ? e.slice(ip(e).length + 1) : e)).join(' · ') + (rede ? ' · aberto na rede local' : '');
 }
 // forcar: atualiza mesmo com uma ação segurando o refresh (o "Iniciar tudo" pinta cada linha quando o serviço sobe)
 async function refresh(forcar = false) {
@@ -605,17 +697,31 @@ async function refresh(forcar = false) {
     const row = $('s-' + svc), sw = row.querySelector('.switch'), ligado = !!s[svc];
     const falta = (svc === 'mailpit' && !s.mailpit_ok) || (svc === 'redis' && !s.redis_ok) || (svc === 'memcached' && !s.memcached_ok) || (svc === 'postgres' && !s.postgres_ok);
     row.classList.toggle('on', ligado); sw.setAttribute('aria-checked', ligado); sw.disabled = falta;
-    $('p-' + svc).textContent = falta ? `não encontrado em bin\\${svc === 'postgres' ? 'postgresql' : svc} · instale em Ajustes → Componentes` : `${ligado ? 'rodando' : 'parado'} · ${enderecos(s, svc)}`;
+    $('p-' + svc).title = falta ? `Procurado em bin\\${svc === 'postgres' ? 'postgresql' : svc}` : '';
+    $('p-' + svc).textContent = falta ? 'instale em Ajustes → Componentes' : `${ligado ? 'rodando' : 'parado'} · ${enderecos(s, svc)}`;
   }
   $$('.xd-row').forEach((r) => r.classList.toggle('on', s.xdebug)); $$('[data-xdebug]').forEach((x) => x.setAttribute('aria-checked', s.xdebug));
   $$('.xd-tx').forEach((x) => { x.textContent = s.xdebug ? 'ligado · porta 9003 · use ?XDEBUG_SESSION_START=1' : 'desligado'; });
   $('cfg_ruim').hidden = !s.config_ilegivel;
+  mostraBloqueio(s.bloqueio);
   $('c-sites').textContent = s.sites.length; $('www').title = s.www;
   const sig = JSON.stringify([s.sites, s.proxies, s.compartilhado, s.ngrok_ok]) + s.ssl_ready; if (sig !== sitesSig) { sitesSig = sig; renderSites(); if (document.body.dataset.view === 'sites') loadSitesInfo(); }
   if (s.php !== phpSig) { phpSig = s.php; loadPhpPainel().catch(fail); checarPatchPhp(); if (document.body.dataset.view === 'php') loadPhp().catch(fail); }
   if (s.node + '|' + s.python !== ferrSig) { ferrSig = s.node + '|' + s.python; loadPhpPainel().catch(fail); checarAtualizacoes(); }
   if (s.php + '|' + s.apache_ver !== vcSig) { vcSig = s.php + '|' + s.apache_ver; invoke('vc2012_falta').then((f) => { $('vc2012').hidden = !f; }).catch(() => {}); }
   $('ssl').hidden = !s.ssl_ready; if (s.ssl_ready && trusted === null) checkTrust();
+}
+
+// Bloqueio de rede ligado: aviso em todas as telas, para uma API fora do ar não parecer defeito do código.
+function mostraBloqueio(b) {
+  $('bloqueio').hidden = !b;
+  if (!b) return; // o texto fica enquanto o aviso fecha
+  const falta = Math.ceil((b.fim - Date.now() / 1000) / 60);
+  const t = !b.simulacao ? `<b>${b.fixas === 1 ? '1 regra fixa' : `${b.fixas} regras fixas`}</b> de bloqueio de rede ${b.fixas === 1 ? 'ligada' : 'ligadas'}.`
+    : b.sobrou ? '<b>A simulação sem internet continua ligada</b>, de quando o computador desligou no meio dela.'
+    : `<b>${esc(b.texto)}</b>. ${b.fim ? (falta > 1 ? `Volta em ${falta} min.` : 'Volta em menos de 1 min.') : 'Vale até você liberar.'}`;
+  if ($('bloqueio_tx').innerHTML !== t) $('bloqueio_tx').innerHTML = t;
+  $('bloqueio_bt').textContent = b.simulacao ? 'Liberar agora' : 'Ver regras';
 }
 
 // Trava `el` com spinner até `fn` acabar; o texto que `fn` devolver vira aviso de ✓. Erro vai para o fail().
@@ -632,13 +738,14 @@ async function acao(el, fn, { aviso = '', pausa = false } = {}) {
 }
 
 // Parar leva também o que foi ligado à mão sem estar marcado (os processos primeiro); iniciar sobe só os marcados,
-// e os processos marcados depois dos serviços. Cada linha muda quando o serviço dela sobe ou para.
+// e os processos marcados depois dos serviços. Cada linha muda quando o serviço dela sobe ou para. O que falhar vira um
+// aviso e não impede os outros.
 async function iniciarOuPararTudo() {
   const parar = tudoNoAr(cur);
   if (parar) await invoke('procs_parar_todos');
   for (const svc of parar ? SERVICOS.filter((x) => cur[x]).reverse() : cur.iniciar) {
     $('p-' + svc).textContent = parar ? 'parando…' : 'iniciando…';
-    await invoke(parar ? 'stop' : 'start', { svc });
+    try { await invoke(parar ? 'stop' : 'start', { svc }); } catch (e) { fail(`${$('s-' + svc).querySelector('b').textContent}: ${e}`); }
     await refresh(true);
   }
   if (!parar) await invoke('procs_iniciar_marcados');
@@ -668,10 +775,12 @@ document.addEventListener('click', async (ev) => {
     else if (t.id === 'ssl') { await acao(t, async () => { await invoke('trust_ca'); return 'Certificado instalado. Reabra o navegador.'; }); checkTrust(); }
     else if (t.id === 'hosts') { await acao(t, () => invoke('hosts_completar'), { aviso: 'Confirme o pedido de administrador do Windows…' }); checkHosts(); }
     else if (t.id === 'cfg_ruim_bt') go('ajustes');
+    else if (t.id === 'bloqueio_bt') { if (cur.bloqueio && cur.bloqueio.simulacao) await acao(t, () => invoke('fw_liberar')); else go('firewall'); }
+    else if (t.id === 'atualizacoes_x') { atualEscondido = true; $('atualizacoes').hidden = true; }
     else if (t.dataset.baixarVersao) await baixarVersao(t, t.dataset.baixarVersao);
     else if (t.dataset.atualizar) {
       await acao(t, async () => { const r = await invoke('atualizar', { qual: t.dataset.atualizar }); loadPhpPainel().catch(fail); return r; }, { aviso: 'Atualizando… pode levar alguns minutos.' });
-      checarAtualizacoes();
+      checarAtualizacoes(); versoesDosAjustes().catch(fail);
     }
     else if (t.id === 'diag_bt') await acao(t, async () => {
       const l = await invoke('diagnostico'), ruins = l.filter((i) => !i.ok).length;
@@ -793,10 +902,12 @@ $('q').addEventListener('input', () => renderSites());
 
 /* ---------- componentes ---------- */
 async function loadComps() {
-  const list = await invoke('components'), falta = list.filter((c) => !c.installed).length;
+  const list = await carregando($('comps'), () => invoke('components')), falta = list.filter((c) => !c.installed).length;
   $('ncomp').textContent = falta ? `· ${falta} faltando` : '· todos instalados';
-  $('comps').innerHTML = list.map((c) => `<div class="row-i"><div class="ico-tile">${ic('box')}</div><div class="grow"><b>${esc(c.label)}</b><small>${c.mb} MB</small></div>` +
-    (c.installed ? `<span style="color:var(--ok);display:flex;align-items:center;gap:6px">${ic('check', 'sm')}instalado</span>` : `<button class="btn small inst" data-id="${c.id}">${ic('download', 'sm')}Baixar e instalar</button>`) + '</div>').join('');
+  // instalado numa versão anterior à da lista: diz qual está em uso
+  const velha = (id) => atualLista.find((a) => a.qual === id);
+  $('comps').innerHTML = list.map((c) => `<div class="row-i"><div class="ico-tile">${ic('box')}</div><div class="grow"><b>${esc(c.label)}</b><small>${c.mb} MB${velha(c.id) ? ` · você usa a ${esc(velha(c.id).de)}` : ''}</small></div>` +
+    (velha(c.id) ? `<button class="btn small" data-atualizar="${c.id}" title="${esc(velha(c.id).aviso)}">${ic('refresh', 'sm')}Atualizar para ${esc(velha(c.id).para)}</button>` : c.installed ? `<span style="color:var(--ok);display:flex;align-items:center;gap:6px">${ic('check', 'sm')}instalado</span>` : `<button class="btn small inst" data-id="${c.id}">${ic('download', 'sm')}Baixar e instalar</button>`) + '</div>').join('');
   return falta;
 }
 $('comps').addEventListener('click', async (ev) => {
@@ -808,7 +919,7 @@ $('comps').addEventListener('click', async (ev) => {
 
 /* ---------- processos ---------- */
 async function loadProcs() {
-  const list = await invoke('procs_list'); $('c-procs').textContent = list.length;
+  const list = await carregando($('procs'), () => invoke('procs_list')); $('c-procs').textContent = list.length;
   $('procs').innerHTML = list.length ? list.map((p) => `<div class="row-i ${p.running ? 'on' : ''}"><div class="ico-tile">${ic('activity')}<i class="st"></i></div><div class="grow"><b>${esc(p.name)}</b><small title="${esc(p.cwd)}">${esc(p.cmd)} — ${esc(p.cwd)}</small></div>` +
     `<label class="check" title="Sobe com “Iniciar tudo”, depois dos serviços"><input type="checkbox" data-pauto data-id="${p.id}" ${p.autorun ? 'checked' : ''}> Iniciar tudo</label>` +
     `<button class="btn small ${p.running ? 'danger' : ''}" data-pact="${p.running ? 'stop' : 'start'}" data-id="${p.id}">${ic(p.running ? 'stop' : 'play', 'sm')}${p.running ? 'Parar' : 'Iniciar'}</button>` +
@@ -820,12 +931,16 @@ $('procs').addEventListener('click', async (ev) => {
   const b = ev.target.closest('[data-pact]'); if (!b) return;
   const id = b.dataset.id, a = b.dataset.pact;
   if (a === 'log') {
-    try { const o = $('plogout'); o.hidden = false; o.textContent = await invoke('proc_log', { id }); o.scrollTop = o.scrollHeight; } catch (e) { fail(e); }
+    try {
+      const o = $('plogout'), fim = () => { o.scrollTop = o.scrollHeight; };
+      o.hidden = false; o.textContent = await invoke('proc_log', { id }); fim();
+      await Promise.allSettled(o.getAnimations().map((x) => x.finished)); fim(); // a caixa ainda cresce ao abrir: sem isto, a última linha fica escondida
+    } catch (e) { fail(e); }
     return;
   }
   if (a === 'del' && !(await pedirConfirmacao((f) => b.closest('.row-i').after(f), { rotulo: 'Excluir este processo da lista? Se estiver rodando, ele para.', botao: 'Excluir', perigo: true }))) return;
   await acao(b, async () => {
-    if (a === 'start') await invoke('proc_start', { id });
+    if (a === 'start') return await invoke('proc_start', { id });
     else if (a === 'stop') await invoke('proc_stop', { id });
     else { await invoke('proc_delete', { id }); return 'Processo excluído.'; }
   });
@@ -846,16 +961,20 @@ $('newproc').addEventListener('submit', async (ev) => {
 });
 
 /* ---------- bancos ---------- */
+let dbNomes = [];
 let dbServidor = ''; // de qual MariaDB é a lista na tela: apagar só vale nele
 async function loadDbs() {
   try {
-    const { servidor, bancos: l } = await invoke('db_list'); dbServidor = servidor;
+    const { servidor, bancos: l } = await carregando($('dbs'), () => invoke('db_list')); dbServidor = servidor; dbNomes = l.map((d) => d.name);
     $('dbs').innerHTML = l.length ? l.map((d) => `<div class="row-i"><div class="ico-tile">${ic('db')}</div><div class="grow"><b>${esc(d.name)}</b></div><span class="meta-r">${fmtMb(d.mb)}</span>` +
+      `<button class="btn icon" data-db="heidi" data-name="${esc(d.name)}" title="Abrir no HeidiSQL, já conectado aqui" aria-label="Abrir ${esc(d.name)} no HeidiSQL">${ic('window')}</button>` +
       `<button class="btn icon" data-db="backup" data-name="${esc(d.name)}" title="Salvar backup só deste banco" aria-label="Backup de ${esc(d.name)}">${ic('download')}</button>` +
       `<button class="btn icon" data-db="copiar" data-name="${esc(d.name)}" title="Copiar para um banco novo" aria-label="Copiar ${esc(d.name)}">${ic('copy')}</button>` +
       `<button class="btn icon" data-db="apagar" data-name="${esc(d.name)}" title="Apagar (salva um backup antes)" aria-label="Apagar ${esc(d.name)}">${ic('trash')}</button></div>`).join('') : `<div class="empty">${ic('db')}<div>Nenhum banco seu ainda.</div></div>`;
-  } catch (e) { $('dbs').innerHTML = `<div class="empty">${ic('db')}<div>${esc(e)}</div></div>`; }
-  loadBackups().catch(fail);
+  } catch (e) { dbNomes = []; $('dbs').innerHTML = `<div class="empty">${ic('db')}<div>${esc(e)}</div></div>`; }
+  for (const id of ['cmp_modelo', 'cmp_alvo']) { const v = $(id).value; $(id).innerHTML = dbNomes.map((n) => `<option>${esc(n)}</option>`).join(''); $(id).value = dbNomes.includes(v) ? v : dbNomes[id === 'cmp_alvo' ? 1 : 0] || ''; }
+  $('cmp_bt').disabled = dbNomes.length < 2;
+  estadoRaioX(); loadBackups().catch(fail);
 }
 // A linha embaixo fica para o progresso (a importação escreve a porcentagem nela); o resultado vai no aviso.
 async function dbAct(btn, cmd, args) {
@@ -875,7 +994,7 @@ function pedirTexto(lugar, { rotulo, valor = '', botao, perigo = false, campo = 
     const inp = f.querySelector('input, select'), [ok, nao] = f.querySelectorAll('button');
     f.querySelector('label').textContent = rotulo; ok.textContent = botao;
     if (inp) { inp.value = valor; inp.setAttribute('aria-label', rotulo); }
-    const fim = (v) => { f.remove(); responde(v); };
+    const fim = (v) => { if (f.hidden) return; f.hidden = true; setTimeout(() => f.remove(), 230); responde(v); };
     f.addEventListener('submit', (e) => { e.preventDefault(); fim(inp ? inp.value.trim() : true); });
     f.addEventListener('cancelar', () => fim(null));
     nao.onclick = () => fim(null);
@@ -887,6 +1006,7 @@ const pedirConfirmacao = (lugar, o) => pedirTexto(lugar, { ...o, campo: false })
 $('dbs').addEventListener('click', async (ev) => {
   const b = ev.target.closest('[data-db]'); if (!b) return;
   const db = b.dataset.name, servidor = dbServidor, row = b.closest('.row-i'), abaixo = (f) => row.after(f);
+  if (b.dataset.db === 'heidi') return acao(b, () => invoke('db_heidi', { db }));
   if (b.dataset.db === 'backup') return dbAct(b, 'db_backup_um', { db });
   if (b.dataset.db === 'copiar') {
     const novo = await pedirTexto(abaixo, { rotulo: `Copiar ${db} para`, valor: `${db}_copia`, botao: 'Copiar' });
@@ -902,17 +1022,24 @@ $('db_novo').onclick = async (e) => {
   const b = e.currentTarget, db = await pedirTexto((f) => $('dbs').prepend(f), { rotulo: 'Nome do banco novo', botao: 'Criar' });
   if (db) dbAct(b, 'db_criar', { db });
 };
-const TIPO_BACKUP = { automatico: 'automático', manual: 'manual', 'antes-de-apagar': 'antes de apagar' };
+const TIPO_BACKUP = { automatico: 'automático', manual: 'manual', 'antes-de-apagar': 'antes de apagar', 'antes-de-voltar': 'antes de voltar' };
 async function loadBackups() {
-  const b = await invoke('db_backups');
+  const b = await carregando($('bks'), () => invoke('db_backups'));
   $('bk_info').textContent = b.lista.length ? `Último: ${b.lista[0].quando} · ${b.lista.length === 1 ? '1 backup' : b.lista.length + ' backups'} · ${fmtMb(b.mb)}` : '';
   $('bks').innerHTML = b.lista.length ? b.lista.map((k) => `<details class="bk"><summary><b>${esc(k.quando)}</b><span class="tag">${TIPO_BACKUP[k.tipo]}</span><span class="sp"></span><span class="meta-r">${k.arquivos.length === 1 ? '1 banco' : k.arquivos.length + ' bancos'} · ${fmtMb(k.mb)}</span></summary>` +
-    k.arquivos.map((a) => `<div class="row-i"><div class="grow"><b>${esc(a.banco)}</b></div><span class="meta-r">${fmtMb(a.mb)}</span><button class="btn small" data-rest="${esc(a.caminho)}" data-name="${esc(a.banco)}">Restaurar…</button></div>`).join('') + '</details>').join('')
+    k.arquivos.map((a) => `<div class="row-i"><div class="grow"><b>${esc(a.banco)}</b></div><span class="meta-r">${fmtMb(a.mb)}</span>${dbNomes.includes(a.banco) ? `<button class="btn small" data-voltar="${esc(a.caminho)}" data-name="${esc(a.banco)}" title="O banco volta a ser como neste backup">Voltar a este ponto…</button>` : ''}<button class="btn small" title="Cria um banco novo com este backup" data-rest="${esc(a.caminho)}" data-name="${esc(a.banco)}">Restaurar…</button></div>`).join('') + '</details>').join('')
     : `<div class="empty">${ic('download')}<div>${b.auto ? 'O primeiro backup automático sai cerca de 1 minuto depois de ligar o MariaDB.' : 'Use Backup de todos, ou ligue o backup automático em Ajustes.'}</div></div>`;
 }
 $('bks').addEventListener('click', async (ev) => {
+  const v = ev.target.closest('[data-voltar]');
+  if (v) {
+    const db = v.dataset.name, servidor = dbServidor;
+    const sim = await pedirConfirmacao((f) => v.closest('.row-i').after(f), { rotulo: `Voltar ${db} para este backup? O que entrou nele depois sai do banco. O estado de agora é salvo antes, e você pode voltar para ele.`, botao: 'Voltar', perigo: true });
+    if (sim) dbAct(v, 'db_voltar', { servidor, db, caminho: v.dataset.voltar });
+    return;
+  }
   const b = ev.target.closest('[data-rest]'); if (!b) return;
-  const db = await pedirTexto((f) => b.closest('.row-i').after(f), { rotulo: 'Restaurar como banco novo', valor: `${b.dataset.name}_restaurado`, botao: 'Restaurar' });
+  const db = await pedirTexto((f) => b.closest('.row-i').after(f), { rotulo: 'Restaurar como banco novo', valor: `${b.dataset.name.replace(/[^A-Za-z0-9_]/g, '_')}_restaurado`, botao: 'Restaurar' });
   if (db) dbAct(b, 'db_import_sql', { path: b.dataset.rest, db });
 });
 $('bk_pasta').onclick = () => invoke('db_abrir_backups').catch(fail);
@@ -920,6 +1047,39 @@ $('db_refresh').onclick = loadDbs;
 $('db_backup').onclick = (e) => dbAct(e.currentTarget, 'db_backup', {});
 $('db_import').onclick = (e) => dbAct(e.currentTarget, 'db_import_sql', { path: $('imp_path').value, db: $('imp_db').value.trim() });
 $('db_legacy').onclick = (e) => dbAct(e.currentTarget, 'db_import_legacy', { path: $('leg_path').value });
+
+/* ---------- raio-X e comparação ---------- */
+const fmtMs = (ms) => (ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : ms >= 10 ? `${Math.round(ms)} ms` : `${ms.toFixed(1)} ms`).replace('.', ',');
+const fmtN = (n) => n.toLocaleString('pt-BR');
+let rxLigado = false;
+function pintaRaioX(on) {
+  rxLigado = on; $('rx_bt').classList.toggle('danger', on);
+  $('rx_bt').querySelector('use').setAttribute('href', on ? '#i-stop' : '#i-play'); $('rx_bt_tx').textContent = on ? 'Parar e ver' : 'Gravar';
+  if (on) $('rx_info').textContent = 'Gravando. Abra a página do seu site e volte aqui.';
+}
+async function estadoRaioX() {
+  try { pintaRaioX(await invoke('db_raiox_estado')); $('rx_bt').disabled = false; } catch (e) { pintaRaioX(false); $('rx_bt').disabled = true; }
+}
+$('rx_bt').onclick = () => acao($('rx_bt'), async () => {
+  if (!rxLigado) { await invoke('db_raiox_ligar'); $('rx').hidden = true; return pintaRaioX(true); }
+  let r; try { r = await invoke('db_raiox_parar'); } finally { pintaRaioX(false); $('rx_info').textContent = ''; }
+  $('rx_info').textContent = r.total ? `${fmtN(r.total)} consultas em ${fmtMs(r.ms)}, de ${r.paginas === 1 ? '1 conexão' : r.paginas + ' conexões'}` : '';
+  $('rx').innerHTML = r.consultas.map((c) => {
+    const t = [`<span class="tag">${fmtN(c.vezes)}×</span>`, `<span class="tag">${fmtMs(c.ms)} no total</span>`];
+    if (c.vezes > 1) t.push(`<span class="tag">pior: ${fmtMs(c.pior_ms)}</span>`);
+    if (c.na_pagina >= 5) t.unshift(`<span class="tag warn" title="No PHP, uma conexão costuma ser uma página. Busque tudo de uma vez (no Laravel, with()).">repetida ${fmtN(c.na_pagina)}× na mesma conexão</span>`);
+    if (c.lidas >= 1000 && c.lidas > c.devolvidas * 20) t.unshift(`<span class="tag warn" title="Costuma faltar um índice nas colunas do WHERE ou do JOIN.">leu ${fmtN(c.lidas)} linhas para devolver ${fmtN(c.devolvidas)}</span>`);
+    return `<div class="consulta"><code>${esc(c.sql)}</code><div class="tags">${t.join('')}</div></div>`;
+  }).join('') || `<div class="empty">${ic('search')}<div>Nenhuma consulta passou enquanto gravava. Grave de novo e abra a página do site.</div></div>`;
+  $('rx').hidden = false;
+});
+$('cmp_bt').onclick = () => acao($('cmp_bt'), async () => {
+  $('cmp_sql').hidden = $('cmp_copiar').hidden = true; $('cmp_info').textContent = '';
+  const r = await invoke('db_comparar', { modelo: $('cmp_modelo').value, alvo: $('cmp_alvo').value });
+  $('cmp_info').textContent = !r.sql ? 'As tabelas são iguais.' : [r.mudancas && (r.mudancas === 1 ? '1 comando' : `${r.mudancas} comandos`), r.sobras && `${r.sobras} em comentário (apagam o que só existe nele)`].filter(Boolean).join(' · ');
+  $('cmp_sql').textContent = r.sql; $('cmp_sql').hidden = $('cmp_copiar').hidden = !r.sql;
+});
+$('cmp_copiar').onclick = () => navigator.clipboard.writeText($('cmp_sql').textContent).then(() => toast('SQL copiado.', 'ok')).catch(fail);
 
 /* ---------- logs ---------- */
 let logAtual = 'apache-error', logAnterior = false, logTexto = '';
@@ -1026,6 +1186,14 @@ async function loadPrefs(forcar = false) {
   ajustesSalvos = JSON.stringify(lerAjustes()); marcarSujo();
   $('p_win').checked = await invoke('get_autostart');
 }
+// Versão trocada fora dos Ajustes: os campos dela acompanham, mesmo com outra alteração por salvar. Com a antiga na tela,
+// o próximo Salvar desfaria a atualização.
+async function versoesDosAjustes() {
+  if (ajustesSalvos === null) return;
+  const [c, v] = await Promise.all([invoke('get_config'), invoke('versoes')]), salvos = JSON.parse(ajustesSalvos);
+  for (const q of ['apache', 'nginx', 'mysql']) if (c[q] !== salvos[q]) { opcoesDeVersao('p_' + q, v[q], c[q]); salvos[q] = c[q]; }
+  ajustesSalvos = JSON.stringify(salvos); marcarSujo();
+}
 $('path_recarregar').onclick = (e) => acao(e.currentTarget, () => invoke('path_recarregar'));
 // Um clique: conta o que sai, pede confirmação ali mesmo e só então apaga (a lista é refeita na hora de apagar).
 async function limparTemporarios() {
@@ -1123,7 +1291,25 @@ $('php_baixar').onclick = (e) => {
 let fwExes = [], fwRegras = [], fwEdit = null;
 const SENTIDO = { in: 'Entrada', out: 'Saída' };
 const exeNome = (p) => p.split('\\').pop();
+const pedeEndereco = (id, v) => { $(id).hidden = $(id + '_r').hidden = v !== 'endereco'; $(id).required = v === 'endereco'; };
+const simAlc = escolha('sim_alc', (v) => pedeEndereco('sim_end', v)), simMin = escolha('sim_min');
+let simAlvos = [];
+const simQuais = () => $$('input:checked', $('sim_quem')).map((x) => x.value);
+const simNota = () => { $('sim_nota').hidden = !simAlvos.some((a) => a.no_apache && simQuais().includes(a.id)); };
+$('sim_quem').addEventListener('change', simNota);
+async function loadSim() {
+  const antes = simAlvos.length ? simQuais() : ['php'];
+  simAlvos = await invoke('fw_alvos');
+  $('sim_quem').innerHTML = simAlvos.map((a) => `<label class="check" title="${esc(a.exes.join('\n'))}"><input type="checkbox" value="${a.id}" ${antes.includes(a.id) ? 'checked' : ''}> ${esc(a.nome)}</label>`).join('') || '<span class="nota">Instale o PHP, o Node.js ou o Python em Ajustes → Componentes.</span>';
+  simNota();
+}
+$('sim').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  await acao($('sim_go'), () => invoke('fw_simular', { quais: simQuais(), alcance: simAlc(), endereco: $('sim_end').value, minutos: +simMin() }), { aviso: 'Confirme o pedido de administrador do Windows…' });
+});
+$('fw_alc').addEventListener('change', () => pedeEndereco('fw_end', $('fw_alc').value));
 async function loadFw() {
+  loadSim().catch(fail);
   fwExes = await invoke('fw_exes');
   const tools = [...new Set(fwExes.map((x) => x.ferramenta)), 'Personalizado'], t = $('fw_tool').value;
   $('fw_tool').innerHTML = tools.map((n) => `<option>${esc(n)}</option>`).join('');
@@ -1154,7 +1340,8 @@ $('fw_dir').addEventListener('click', (e) => { const c = e.target.closest('.chip
 // edição: o formulário passa a alterar a regra r (null = volta a criar)
 function fwModo(r) {
   fwEdit = r ? r.id : null;
-  $('fw_go_tx').textContent = r ? 'Salvar alteração' : 'Bloquear';
+  $('fw_go_tx').textContent = r ? 'Salvar alteração' : 'Bloquear'; $('fw_fixa_tx').textContent = r ? 'Editar a regra' : 'Bloquear um executável específico'; $('fw_fixa').open = !!r;
+  $('fw_alc').value = r ? r.alcance : 'tudo'; $('fw_end').value = r ? r.endereco : ''; pedeEndereco('fw_end', $('fw_alc').value);
   $('fw_cancel').hidden = !r; $('fw_both').hidden = !!r;
   if (!r) { if ($('fw_both').getAttribute('aria-pressed') === 'true') fwSetDir('out'); return; }
   const x = fwExes.find((e) => e.exe.toLowerCase() === r.exe.toLowerCase());
@@ -1169,7 +1356,8 @@ $('fwnew').addEventListener('submit', async (ev) => {
   const b = $('fw_go'), exe = $('fw_exe').value.trim(), d = $$('#fw_dir .chip').find((c) => c.getAttribute('aria-pressed') === 'true').dataset.dir;
   if (!exe) return toast('Escolha uma versão ou informe o caminho do .exe.', 'err');
   await acao(b, async () => {
-    const r = fwEdit ? await invoke('fw_editar', { id: fwEdit, exe, dir: d }) : await invoke('fw_criar', { exe, dirs: d === 'both' ? ['in', 'out'] : [d] });
+    const alc = { alcance: $('fw_alc').value, endereco: $('fw_end').value };
+    const r = fwEdit ? await invoke('fw_editar', { id: fwEdit, exe, dir: d, ...alc }) : await invoke('fw_criar', { exe, dirs: d === 'both' ? ['in', 'out'] : [d], ...alc });
     fwModo(null);
     return r;
   }, { aviso: 'Confirme o pedido de administrador do Windows…' });
@@ -1177,18 +1365,17 @@ $('fwnew').addEventListener('submit', async (ev) => {
 });
 async function loadFwList() {
   const box = $('fwlist');
-  if (!fwRegras.length) box.innerHTML = `<div class="empty">${ic('shield')}<div>Lendo o Firewall…</div></div>`;
-  try { fwRegras = await invoke('fw_listar'); } catch (e) { box.innerHTML = `<div class="empty">${ic('alert')}<div>${esc(e)}</div></div>`; return; }
+  try { fwRegras = await carregando(box, () => invoke('fw_listar')); } catch (e) { box.innerHTML = `<div class="empty">${ic('alert')}<div>${esc(e)}</div></div>`; return; }
   box.innerHTML = fwRegras.length ? fwRegras.map((r) => {
     const quem = r.ativa === null ? 'Personalizado' : `${r.ferramenta} ${r.versao}`;
     const [cls, est] = !r.existe ? ['warn', 'executável não encontrado (removido ou movido)'] : r.alterada ? ['warn', 'alterada fora do Elefante'] : r.ligada ? ['on', 'bloqueando'] : ['', 'desativada'];
     return `<div class="row-i ${r.ligada && r.existe && !r.alterada ? 'on' : ''}"><div class="ico-tile">${ic('shield')}<i class="st"></i></div>` +
       `<div class="grow"><b>${esc(quem)} · ${SENTIDO[r.dir]}</b><span class="s-path" title="${esc(r.exe)}">${esc(r.exe)}</span>` +
-      `<div class="tags"><span class="tag ${cls}">${est}</span>${r.ativa === null ? '' : `<span class="tag ${r.ativa ? 'on' : ''}">${r.ativa ? 'versão ativa' : 'versão inativa'}</span>`}</div></div>` +
+      `<div class="tags"><span class="tag ${cls}">${est}</span>${r.alcance === 'tudo' ? '' : `<span class="tag">${r.alcance === 'internet' ? 'só a internet' : `só ${esc(r.endereco)}`}</span>`}${r.ativa === null ? '' : `<span class="tag ${r.ativa ? 'on' : ''}">${r.ativa ? 'versão ativa' : 'versão inativa'}</span>`}</div></div>` +
       `<button class="btn small" data-fw="ligar" data-id="${esc(r.id)}">${r.ligada ? 'Desativar' : 'Ativar'}</button>` +
       `<button class="btn icon" data-fw="editar" data-id="${esc(r.id)}" title="Editar" aria-label="Editar regra">${ic('sliders')}</button>` +
       `<button class="btn icon" data-fw="del" data-id="${esc(r.id)}" title="Remover" aria-label="Remover regra">${ic('trash')}</button></div>`;
-  }).join('') : `<div class="empty">${ic('shield')}<div>Nenhum bloqueio ainda.</div></div>`;
+  }).join('') : `<div class="empty">${ic('shield')}<div>Nenhuma regra fixa ainda.</div></div>`;
 }
 $('fwlist').addEventListener('click', async (ev) => {
   const b = ev.target.closest('[data-fw]'); if (!b) return;
@@ -1225,10 +1412,10 @@ ev.listen('tauri://drag-drop', (e) => {
 
 window.__TAURI__.app.getVersion().then((v) => { $('ver').textContent = 'v' + v; $('ver2').textContent = 'v' + v; }).catch(() => {});
 invoke('vcredist_ok').then((ok) => { $('vc').hidden = ok; }).catch(() => {});
-// versão nova do Elefante (confere uma vez, ao abrir): o clique para os serviços, instala e abre a versão nova
+// versão nova do Elefante (confere uma vez, ao abrir): o clique baixa, para os serviços, instala e abre a versão nova
 invoke('atualizacao_ver').then((a) => {
   if (!a) return;
-  $('atualizacao_tx').innerHTML = `Saiu o <b>Elefante ${esc(a.versao)}</b>. <a id="atualizacao_bt">Instalar agora</a>. Os serviços param, o Elefante fecha, instala e abre de novo.`;
+  $('atualizacao_tx').innerHTML = `Saiu o <b>Elefante ${esc(a.versao)}</b>. <a id="atualizacao_bt">Instalar agora</a>. Depois de baixar, os serviços param, o Elefante fecha, instala e abre de novo.`;
   $('atualizacao').hidden = false;
   $('atualizacao_bt').onclick = async () => {
     const b = $('atualizacao_bt'); if (b.dataset.busy) return;
@@ -1243,15 +1430,18 @@ async function atualizarPatchPhp() {
   try { toast(await invoke('php_atualizar_patch'), 'ok'); $('php_patch').hidden = true; loadPhpPainel().catch(fail); }
   catch (e) { fail(e); a.textContent = 'Tentar de novo'; delete a.dataset.busy; }
 }
-// versão nova da linha em uso do Node, do Python e do MariaDB: confere ao abrir e quando o Node ou o Python ativo muda
-let atualPedido = 0;
+// versão nova do Node, do Python, do MariaDB (na linha em uso) e dos componentes do Elefante: confere ao abrir e quando o Node ou o Python ativo muda
+let atualPedido = 0, atualEscondido = false, atualLista = [];
 function checarAtualizacoes() {
   const pedido = ++atualPedido;
   invoke('atualizacoes').then((l) => {
     if (pedido !== atualPedido) return;
-    $('atualizacoes').hidden = !l.length;
-    $('atualizacoes_tx').innerHTML = l.map((a) => `<div>${a.instalada ? `O <b>${esc(a.nome)} ${esc(a.para)}</b> já está na bin` : `Saiu o <b>${esc(a.nome)} ${esc(a.para)}</b>`}, da mesma linha do ${esc(a.de)} que você usa. ` +
-      `<a data-atualizar="${esc(a.qual)}">${a.instalada ? 'Usar agora' : 'Atualizar agora'}</a>.${a.qual === 'mysql' ? ' Se estiver ligado, o MariaDB reinicia; os bancos ficam como estão.' : ''}</div>`).join('');
+    atualLista = l; if (document.body.dataset.view === 'ajustes') loadComps().catch(fail);
+    $('atualizacoes').hidden = !l.length || atualEscondido; if (!l.length) return;
+    // várias de uma vez: uma linha só, com o aviso de cada uma no passar do mouse
+    if (l.length > 1) { $('atualizacoes_tx').innerHTML = '<b>Versões novas.</b> Clique para atualizar: ' + l.map((a) => `<a data-atualizar="${esc(a.qual)}" title="${esc(`Você usa a ${a.de}. ${a.instalada ? 'A nova já está na bin. ' : ''}${a.aviso}`)}">${esc(a.nome)} ${esc(a.para)}</a>`).join(' · '); return; }
+    $('atualizacoes_tx').innerHTML = l.map((a) => `<div>${a.instalada ? `O <b>${esc(a.nome)} ${esc(a.para)}</b> já está na bin` : `Saiu o <b>${esc(a.nome)} ${esc(a.para)}</b>`}, e você usa o ${esc(a.de)}. ` +
+      `<a data-atualizar="${esc(a.qual)}">${a.instalada ? 'Usar agora' : 'Atualizar agora'}</a>. ${esc(a.aviso)}</div>`).join('');
   }).catch(() => { if (pedido === atualPedido) $('atualizacoes').hidden = true; });
 }
 let patchPedido = 0; // número da última conferência (troca rápida: vale a última)

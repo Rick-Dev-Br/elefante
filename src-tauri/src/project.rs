@@ -54,12 +54,18 @@ fn banco_e_env(st: &App, c: &Cfg, name: &str, dir: &Path, laravel: bool) -> Resu
     let mut db_ok = false;
     if running(st, "mysql") {
         let mysql = Path::new(&no_ar.bin).join("mysql").join(&no_ar.mysql).join("bin/mysql.exe");
-        let sql = format!("CREATE DATABASE IF NOT EXISTS `{db}` CHARACTER SET utf8mb4");
+        let sql = format!("CREATE DATABASE `{db}` CHARACTER SET utf8mb4");
         let port = format!("--port={}", c.mysql_port);
         match run(c, &mysql.to_string_lossy(), &["--user=root", "--host=127.0.0.1", &port, "-e", &sql], dir) {
             Ok(()) => {
                 db_ok = true;
                 msg += &format!(" Banco '{db}' criado.")
+            }
+            Err(e) if e.contains("ERROR 1007") => {
+                msg += &format!(" O banco '{db}' já existia e ficou como estava.");
+                if laravel {
+                    msg += " Se ele for deste projeto, rode php artisan migrate no terminal.";
+                }
             }
             Err(e) => msg += &format!(" (banco não criado: {e})"),
         }
@@ -96,24 +102,36 @@ fn banco_e_env(st: &App, c: &Cfg, name: &str, dir: &Path, laravel: bool) -> Resu
     Ok(msg)
 }
 
+// O autoload.php é a última coisa que o Composer grava: a pasta vendor sem ele é de uma instalação que parou no meio.
+fn falta_o_vendor(dir: &Path) -> bool {
+    dir.join("composer.json").exists() && !autoload(dir).exists()
+}
+
+// A pasta vendor pode ter outro nome ou lugar, no config.vendor-dir do composer.json.
+fn autoload(dir: &Path) -> PathBuf {
+    let composer = ler_json(&dir.join("composer.json")).unwrap_or_default();
+    dir.join(composer["config"]["vendor-dir"].as_str().unwrap_or("vendor")).join("autoload.php")
+}
+
 // Deixa um projeto clonado pronto: dependências, .env e banco. Um .env que já existe nunca é tocado, e o
 // .env.local conta como existente: há projeto que só usa ele.
+//
+// O .env só nasce com as dependências no lugar: criado antes, a próxima tentativa o acharia pronto, e o projeto ficaria
+// sem APP_KEY e sem tabelas.
 fn preparar(st: &App, c: &Cfg, name: &str, dir: &Path) -> Result<String, String> {
     let mut msg = String::new();
     let php = php_exe(c);
-    if dir.join("composer.json").exists() && !dir.join("vendor").exists() {
+    if falta_o_vendor(dir) {
         match run(c, &php, &[&composer_phar(c), "install", "--no-interaction"], dir) {
             Ok(()) => msg += " Dependências do Composer instaladas.",
-            Err(e) => msg += &format!(" (composer install parou: {e})"),
+            Err(e) => msg += &format!(" (composer install parou: {e})\nCorrija o motivo e use o botão Preparar, na tela Sites, para terminar."),
         }
     }
-    let env_novo = dir.join("artisan").exists() && dir.join(".env.example").exists() && !dir.join(".env").exists() && !dir.join(".env.local").exists();
+    let env_novo = autoload(dir).exists() && dir.join("artisan").exists() && dir.join(".env.example").exists() && !dir.join(".env").exists() && !dir.join(".env.local").exists();
     if env_novo {
         fs::copy(dir.join(".env.example"), dir.join(".env")).map_err(|e| e.to_string())?;
-        if dir.join("vendor").exists() {
-            if let Err(e) = run(c, &php, &["artisan", "key:generate", "--force", "--no-interaction"], dir) {
-                msg += &format!(" (key:generate não rodou: {e})");
-            }
+        if let Err(e) = run(c, &php, &["artisan", "key:generate", "--force", "--no-interaction"], dir) {
+            msg += &format!(" (key:generate não rodou: {e})");
         }
         msg += &banco_e_env(st, c, name, dir, true)?;
     }
@@ -134,6 +152,14 @@ pub fn project_preparar(st: State<App>, name: String) -> Result<String, String> 
     Ok(if msg.is_empty() { format!("'{name}' já estava pronto.") } else { format!("'{name}':{msg}") })
 }
 
+// O Composer deixa a pasta quando para no meio, e ela barraria a próxima tentativa. Só para pasta que ainda não existe.
+fn projeto_do_composer(c: &Cfg, pacote: &str, name: &str, www: &Path) -> Result<(), String> {
+    fs::create_dir_all(www).map_err(|e| e.to_string())?; // a www só nasceria ao ligar o Apache ou o Nginx
+    run(c, &php_exe(c), &[&composer_phar(c), "create-project", pacote, name, "--prefer-dist", "--no-interaction"], www).inspect_err(|_| {
+        let _ = fs::remove_dir_all(www.join(name));
+    })
+}
+
 // kind: blank | laravel | symfony | wordpress | git. Cria a pasta em www\, o banco (se o MariaDB estiver rodando)
 // e recarrega os vhosts. Pode levar minutos (composer/download). `url` só vale para git.
 #[tauri::command(async)]
@@ -147,11 +173,10 @@ pub fn create_project(st: State<App>, kind: String, name: String, url: String) -
     if dir.exists() {
         return Err(format!("Já existe a pasta {name} em {}. Escolha outro nome para o projeto.", c.www));
     }
-    let (php, composer) = (php_exe(&c), composer_phar(&c));
     match kind.as_str() {
         "blank" => fs::create_dir_all(&dir).map_err(|e| e.to_string())?,
-        "laravel" => run(&c, &php, &[&composer, "create-project", "laravel/laravel", &name, "--prefer-dist", "--no-interaction"], www)?,
-        "symfony" => run(&c, &php, &[&composer, "create-project", "symfony/skeleton", &name, "--no-interaction"], www)?,
+        "laravel" => projeto_do_composer(&c, "laravel/laravel", &name, www)?,
+        "symfony" => projeto_do_composer(&c, "symfony/skeleton", &name, www)?,
         "git" => {
             let url = url.trim();
             if !url_git_ok(url) {
@@ -167,9 +192,11 @@ pub fn create_project(st: State<App>, kind: String, name: String, url: String) -
             fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
             let zip = tmp.join("wp.zip").to_string_lossy().to_string();
             components::baixar(&c, &["-fL", "-o", &zip, "https://wordpress.org/latest.zip"], &tmp)?;
-            run(&c, "C:\\Windows\\System32\\tar.exe", &["-xf", &zip, "-C", &tmp.to_string_lossy()], &tmp)?;
-            // ponytail: rename não atravessa discos; se www ficar em outra unidade, trocar por cópia
-            fs::rename(tmp.join("wordpress"), &dir).map_err(|e| format!("mover WordPress: {e}"))?;
+            // direto na pasta do projeto, sem a "wordpress" de dentro do zip: mover de tmp falharia com a www em outro disco
+            fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            run(&c, "C:\\Windows\\System32\\tar.exe", &["-xf", &zip, "--strip-components=1", "-C", &dir.to_string_lossy()], &tmp).inspect_err(|_| {
+                let _ = fs::remove_dir_all(&dir); // criada aqui em cima: pela metade, barraria a próxima tentativa
+            })?;
             let _ = fs::remove_dir_all(&tmp);
         }
         _ => return Err("Tipo de projeto desconhecido.".into()),
@@ -194,7 +221,7 @@ pub struct SiteInfo {
     php_pede: Option<String>, // o que o composer.json pede
     php_ok: Option<bool>,     // None = restrição complexa: nunca dá alarme falso
     laravel_log: bool,
-    preparar: bool, // tem composer.json e ainda não tem vendor/
+    preparar: bool, // falta_o_vendor
 }
 
 fn ler_json(p: &Path) -> Option<serde_json::Value> {
@@ -281,7 +308,7 @@ pub fn sites_info(st: State<App>) -> Vec<SiteInfo> {
                 php_ok: php_pede.as_deref().zip(ativo).and_then(|(p, a)| php_atende(p, a)),
                 php_pede,
                 laravel_log: extras::laravel_log(dir).is_some(),
-                preparar: dir.join("composer.json").exists() && !dir.join("vendor").exists(),
+                preparar: falta_o_vendor(dir),
                 name: s.name,
             }
         })
@@ -408,5 +435,87 @@ mod tests {
         assert!(r.contains("DB_HOSTNAME=x") && r.contains("DB_HOST=y"));
         assert_eq!(env_set_text("A=1\r\nB=2\r\n", "B", "3"), "A=1\r\nB=3\r\n");
     }
-}
 
+    // O Composer falhou: o .env não nasce, senão a próxima tentativa o acharia e pularia a APP_KEY e o banco.
+    #[test]
+    fn preparar_de_novo_termina_o_que_o_composer_deixou() {
+        let h = std::env::temp_dir().join(format!("elefante-teste-preparar-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&h);
+        let d = h.join("www/loja");
+        fs::create_dir_all(d.join("vendor/composer")).unwrap(); // a instalação parou no meio
+        for (a, t) in [("composer.json", "{}"), ("artisan", ""), (".env.example", "APP_NAME=x\n")] {
+            fs::write(d.join(a), t).unwrap();
+        }
+        let c = Cfg { bin: fwd(&h.join("bin")), ..Cfg::default() }; // sem PHP: o composer falha
+        let st = App::new(h.clone());
+        let msg = preparar(&st, &c, "loja", &d).unwrap();
+        let depois_da_falha = (msg.contains("composer install parou"), falta_o_vendor(&d), d.join(".env").exists());
+        fs::write(d.join("vendor/autoload.php"), "").unwrap(); // agora o Composer terminou
+        let msg = preparar(&st, &c, "loja", &d).unwrap();
+        let env = fs::read_to_string(d.join(".env")).unwrap_or_default();
+        // dependências em outra pasta, pelo composer.json
+        fs::write(d.join("composer.json"), r#"{"config":{"vendor-dir":"libs"}}"#).unwrap();
+        fs::remove_file(d.join(".env")).unwrap();
+        let sem_a_libs = falta_o_vendor(&d);
+        fs::create_dir_all(d.join("libs")).unwrap();
+        fs::write(d.join("libs/autoload.php"), "").unwrap();
+        preparar(&st, &c, "loja", &d).unwrap();
+        let com_a_libs = (falta_o_vendor(&d), d.join(".env").exists());
+        let _ = fs::remove_dir_all(&h);
+        assert_eq!((sem_a_libs, com_a_libs), (true, (false, true)));
+        assert_eq!(depois_da_falha, (true, true, false));
+        assert!(msg.contains("key:generate") && msg.contains(".env configurado") && env.contains("DB_DATABASE=loja"), "{msg}");
+    }
+
+    // O Composer que para no meio (aqui, um script no lugar dele) não deixa a pasta que barraria a próxima tentativa.
+    #[test]
+    #[ignore = "usa o PHP 8.4 da C:/elefante/bin: rode `cargo test servico_real -- --ignored`"]
+    fn servico_real_composer_que_para_no_meio_deixa_tentar_de_novo() {
+        let h = std::env::temp_dir().join(format!("elefante-teste-composer-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&h);
+        let php = menu::versions(Path::new("C:/elefante/bin/php")).into_iter().rfind(|v| v.starts_with("php-8.4")).unwrap();
+        let c = Cfg { bin: "C:/elefante/bin".into(), php, ..Cfg::default() };
+        let (www, script) = (h.join("www"), h.join("bin/composer/composer.phar"));
+        fs::create_dir_all(script.parent().unwrap()).unwrap();
+        fs::write(&script, "<?php mkdir($argv[3]); touch($argv[3].'/composer.json'); echo 'sem internet'; exit(is_file('ja-foi') ? 0 : (int) !touch('ja-foi') + 1);").unwrap();
+        let c = Cfg { php: format!("{}/php/{}", c.bin, c.php), bin: fwd(&h.join("bin")), ..c }; // caminho completo: só o composer é o do teste
+        let falhou = projeto_do_composer(&c, "x/y", "loja", &www);
+        let sobrou = www.join("loja").exists();
+        let de_novo = projeto_do_composer(&c, "x/y", "loja", &www);
+        let criada = www.join("loja/composer.json").exists();
+        let _ = fs::remove_dir_all(&h);
+        assert!(falhou.as_ref().is_err_and(|e| e.contains("sem internet")) && !sobrou, "{falhou:?} {sobrou}");
+        assert!(de_novo.is_ok() && criada, "{de_novo:?}");
+    }
+
+    // Clonar um projeto cujo banco já existe: o migrate dele não roda nos dados que estavam lá.
+    #[test]
+    #[ignore = "sobe um MariaDB descartável: rode `cargo test bancos_real -- --ignored`"]
+    fn bancos_real_clone_nao_migra_banco_que_ja_existia() {
+        let h = std::env::temp_dir().join(format!("elefante-teste-clone-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&h);
+        let porta = TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
+        let c = Cfg { mysql_port: porta, ..Cfg::default() };
+        let projeto = |nome: &str| {
+            let d = h.join(nome);
+            fs::create_dir_all(&d).unwrap();
+            fs::write(d.join(".env"), "APP_NAME=x\n").unwrap();
+            fs::write(d.join("artisan"), "<?php touch(__DIR__.'/migrou');").unwrap();
+            d
+        };
+        let (velho, novo) = (projeto("loja-api"), projeto("nova"));
+        save_cfg(&h, &c).unwrap();
+        let st = App::new(h.clone());
+        do_start(&st, "mysql").unwrap();
+        let mysql = Path::new(&c.bin).join("mysql").join(&c.mysql).join("bin/mysql.exe");
+        run(&c, &mysql.to_string_lossy(), &["--user=root", "--host=127.0.0.1", &format!("--port={porta}"), "-e", "CREATE DATABASE loja_api"], &h).unwrap();
+
+        let msg = banco_e_env(&st, &c, "loja-api", &velho, true).unwrap();
+        let msg_novo = banco_e_env(&st, &c, "nova", &novo, true).unwrap();
+        do_stop(&st, "mysql");
+        assert!(!velho.join("migrou").exists() && msg.contains("já existia") && !msg.contains("criado"), "{msg}");
+        assert!(fs::read_to_string(velho.join(".env")).unwrap().contains("DB_DATABASE=loja_api"), "o .env aponta para ele do mesmo jeito");
+        assert!(novo.join("migrou").exists() && msg_novo.contains("Banco 'nova' criado"), "{msg_novo}");
+        let _ = fs::remove_dir_all(&h);
+    }
+}

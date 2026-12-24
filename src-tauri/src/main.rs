@@ -122,7 +122,7 @@ impl Default for Cfg {
             bin: "C:/elefante/bin".into(),
             www: "C:/elefante/www".into(),
             apache: "httpd-2.4.66-VS17".into(),
-            php: "php-8.4.28-Win32-vs17-x64".into(), // TS: precisa do php8apache2_4.dll
+            php: "php-8.4.29-Win32-vs17-x64".into(), // TS: precisa do php8apache2_4.dll
             mysql: "mariadb-10.6.28-winx64".into(),
             http_port: 80,
             https_port: 443,
@@ -223,6 +223,7 @@ struct Status {
     proxies: Vec<Proxy>,
     ngrok_ok: bool,                         // ngrok na bin: a tela mostra o botão de compartilhar
     compartilhado: Option<(String, String)>, // (site, link público) enquanto o ngrok estiver no ar
+    bloqueio: Option<firewall::Bloqueio>,   // bloqueio de rede ligado: aviso no topo de todas as telas
     config_ilegivel: bool, // config.json sem leitura: a tela avisa que valem os valores padrão até salvar os Ajustes
 }
 
@@ -231,27 +232,25 @@ static CONFIG_ILEGIVEL: AtomicBool = AtomicBool::new(false);
 
 fn load_cfg(home: &Path) -> Cfg {
     let f = home.join("config.json");
-    let mut c: Cfg = match fs::read_to_string(&f) {
-        // BOM (Notepad/PowerShell) quebraria o parse
-        Ok(s) => match serde_json::from_str(s.trim_start_matches('\u{feff}')) {
-            Ok(c) => {
-                CONFIG_ILEGIVEL.store(false, Ordering::Relaxed);
-                c
-            }
-            // Ilegível: segue com o padrão, que o próximo Salvar grava por cima. Antes, uma cópia do arquivo
-            // (uma vez cada vez que ele fica ilegível, não a cada leitura).
-            Err(_) => {
-                if !CONFIG_ILEGIVEL.swap(true, Ordering::Relaxed) {
-                    let _ = fs::copy(&f, home.join("config.json.bak"));
-                }
-                Cfg::default()
-            }
-        },
-        Err(_) => {
+    // BOM (Notepad/PowerShell) quebraria o parse
+    let mut c: Cfg = match fs::read_to_string(&f).map(|s| serde_json::from_str(s.trim_start_matches('\u{feff}'))) {
+        Ok(Ok(c)) => {
+            CONFIG_ILEGIVEL.store(false, Ordering::Relaxed);
+            c
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             // 1ª execução: pastas do Elefante. Para usar as de outra instalação, troque a bin e a pasta dos sites em Ajustes.
             let c = Cfg::default();
             let _ = gravar_atomico(&f, &serde_json::to_string_pretty(&c).unwrap());
             c
+        }
+        // Ilegível (JSON quebrado, salvo em ANSI, preso por outro programa): segue com o padrão, que o próximo Salvar
+        // grava por cima. Antes, uma cópia do arquivo (uma vez cada vez que ele fica ilegível, não a cada leitura).
+        _ => {
+            if !CONFIG_ILEGIVEL.swap(true, Ordering::Relaxed) {
+                let _ = fs::copy(&f, home.join("config.json.bak"));
+            }
+            Cfg::default()
         }
     };
     // Config de antes da escolha por serviço: o "Iniciar" subia o servidor de `web`, o MariaDB e o Mailpit.
@@ -461,16 +460,15 @@ fn esperar(ch: &mut Child, log: &Path, portas: &[u16], limite: Duration) -> Resu
     }
 }
 
-// Sobe o processo e volta quando as portas abrirem. Passou do limite: encerra e devolve o motivo.
+// Sobe o serviço e volta quando as portas abrirem. Passou do limite: encerra e devolve o motivo.
 fn spawn(cmd: Command, log: &Path, portas: &[u16]) -> Result<Child, String> {
     let mut ch = lancar(cmd, log)?;
-    let limite = if portas.is_empty() { Duration::from_millis(1500) } else { ESPERA_PORTA };
-    if esperar(&mut ch, log, portas, limite)? {
+    if esperar(&mut ch, log, portas, ESPERA_PORTA)? {
         return Ok(ch);
     }
     jobs::encerrar(&mut ch);
     let lista = portas.iter().map(u16::to_string).collect::<Vec<_>>().join(", ");
-    Err(format!("O serviço ligou, mas a porta {lista} seguiu fechada por {} s. Confira o fim do log abaixo e inicie de novo.\n{}", limite.as_secs(), tail(log)))
+    Err(format!("O serviço ligou, mas a porta {lista} seguiu fechada por {} s. Confira o fim do log abaixo e inicie de novo.\n{}", ESPERA_PORTA.as_secs(), tail(log)))
 }
 
 fn porta_aberta(p: u16) -> bool {
@@ -503,6 +501,19 @@ fn marcados(c: &Cfg) -> Vec<&'static str> {
         .into_iter()
         .filter(|s| c.sobe(s) && match *s { "postgres" => postgres_exe(c).is_some(), "mailpit" => mailpit_exe(c).is_some(), "redis" => redis_exe(c).is_some(), "memcached" => memcached_exe(c).is_some(), _ => true })
         .collect()
+}
+
+// Sobe os marcados e depois os processos marcados: o que falhar vira um aviso na janela e não impede os outros.
+fn iniciar_marcados(app: &AppHandle) {
+    let st = app.state::<App>();
+    for s in marcados(&load_cfg(&st.home)) {
+        if let Err(e) = do_start(&st, s) {
+            menu::erro(app, &e);
+        }
+    }
+    if let Err(e) = procs::start_autorun(&st) {
+        menu::erro(app, &e);
+    }
 }
 
 // php-cgi (FastCGI) de cada servidor web: (nome no mapa de processos, porta do PHP ativo, base dos PHP por site).
@@ -649,6 +660,7 @@ fn iniciar(st: &App, svc: &str) -> Result<(), String> {
             spawn(cmd, &logs.join("memcached.out"), &ports)?
         }
         "mysql" => {
+            let _ = fs::remove_file(logs.join(dbtools::RAIO_X)); // o MariaDB caiu com o raio-X gravando: o arquivo tem os valores das consultas
             let base = Path::new(&c.bin).join("mysql").join(&c.mysql);
             let data = st.home.join("mysql-data");
             if !data.join("mysql").exists() {
@@ -680,7 +692,7 @@ fn iniciar(st: &App, svc: &str) -> Result<(), String> {
             ch
         }
         "postgres" => {
-            let exe = postgres_exe(&c).ok_or_else(|| format!("O PostgreSQL ainda não está em {}/postgresql. Instale em Ajustes → Componentes.", c.bin))?;
+            let exe = postgres_dos_dados(&c, &st.home).ok_or_else(|| format!("O PostgreSQL ainda não está em {}/postgresql. Instale em Ajustes → Componentes.", c.bin))?;
             let data = st.home.join("postgres-data");
             if !data.join("PG_VERSION").exists() {
                 // 1ª vez: o usuário postgres sem senha (trust), que o pg_hba.conf aceita só desta máquina, como o root do MariaDB
@@ -746,17 +758,19 @@ fn parar(st: &App, svc: &str) {
     let child = st.procs.lock().unwrap().remove(svc);
     let Some(mut ch) = child else { return };
     extras::registrar(&st.home, &format!("{svc} parado"));
-    // MariaDB e PostgreSQL: pede pra desligar direito. Com o Windows desligando, processo novo (mysqladmin, pg_ctl)
-    // falha com 0xc0000142 e mostra erro, então aí encerra direto.
-    if matches!(svc, "mysql" | "postgres") && !shutting_down() {
+    // MariaDB, PostgreSQL e Redis: pede pra desligar direito (o Redis só grava as últimas chaves assim). Com o Windows
+    // desligando, processo novo (mysqladmin, pg_ctl) falha com 0xc0000142 e mostra erro, então aí encerra direto.
+    if matches!(svc, "mysql" | "postgres" | "redis") && !shutting_down() {
         // a porta e a pasta de quando ele subiu: pelas dos Ajustes, o pedido não chegaria nele (ou chegaria em outro)
         let c = st.subiu_com.lock().unwrap().remove(svc).map_or_else(|| load_cfg(&st.home), |(c, _)| c);
         let desligar = if svc == "mysql" {
             let admin = Path::new(&c.bin).join("mysql").join(&c.mysql).join("bin/mysqladmin.exe");
             Some((admin, vec!["-uroot".to_string(), "-h127.0.0.1".into(), format!("-P{}", c.mysql_port), "shutdown".into()]))
+        } else if svc == "redis" {
+            redis_exe(&c).map(|e| (e.with_file_name("redis-cli.exe"), ["-h", "127.0.0.1", "-p", &c.redis_port.to_string(), "shutdown", "save"].map(String::from).to_vec()))
         } else {
             let data = fwd(&st.home.join("postgres-data"));
-            postgres_exe(&c).map(|e| (e.with_file_name("pg_ctl.exe"), ["stop", "-D", data.as_str(), "-m", "fast", "-w", "-t", "10"].map(String::from).to_vec()))
+            postgres_dos_dados(&c, &st.home).map(|e| (e.with_file_name("pg_ctl.exe"), ["stop", "-D", data.as_str(), "-m", "fast", "-w", "-t", "10"].map(String::from).to_vec()))
         };
         if let Some((exe, args)) = desligar {
             let _ = Command::new(exe).args(args).creation_flags(NO_WINDOW).status();
@@ -770,6 +784,9 @@ fn parar(st: &App, svc: &str) {
     }
     // Apache/Nginx têm pai + filhos: o job encerra a árvore toda (sem abrir taskkill.exe)
     jobs::encerrar(&mut ch);
+    if svc == "mysql" {
+        let _ = fs::remove_file(st.home.join("logs").join(dbtools::RAIO_X)); // parado no meio de uma gravação do raio-X
+    }
 }
 
 #[link(name = "user32")]
@@ -874,6 +891,7 @@ fn status(st: State<App>) -> Status {
         apache_ver: c.apache.clone(),
         xdebug: xdebug::ligado(&c),
         www: c.www,
+        bloqueio: firewall::bloqueio(&st.home),
         config_ilegivel: CONFIG_ILEGIVEL.load(Ordering::Relaxed),
     }
 }
@@ -939,14 +957,21 @@ fn trust(home: &Path) -> Result<(), String> {
     if out.status.success() { Ok(()) } else { Err("Instalação cancelada ou negada.".into()) }
 }
 
-// <bin>/<pasta>/<exe> ou <bin>/<pasta>/<versão>/<exe> (uma pasta por versão, ou num zip que traz uma pasta dentro)
+// Cada <bin>/<pasta>/<versão>/<exe>: (versão, caminho)
+fn exes_por_versao(c: &Cfg, pasta: &str, exe: &str) -> Vec<(Vec<u32>, PathBuf)> {
+    fs::read_dir(Path::new(&c.bin).join(pasta))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| (components::versao_da_pasta(&e.file_name().to_string_lossy()), e.path().join(exe)))
+        .filter(|(_, p)| p.exists())
+        .collect()
+}
+
+// <bin>/<pasta>/<versão>/<exe> (a versão mais nova que estiver lá) ou <bin>/<pasta>/<exe>
 fn exe_opcional(c: &Cfg, pasta: &str, exe: &str) -> Option<PathBuf> {
-    let d = Path::new(&c.bin).join(pasta);
-    let direto = d.join(exe);
-    if direto.exists() {
-        return Some(direto);
-    }
-    fs::read_dir(&d).ok()?.flatten().map(|e| e.path().join(exe)).find(|p| p.exists())
+    let direto = || Some(Path::new(&c.bin).join(pasta).join(exe)).filter(|p| p.exists());
+    exes_por_versao(c, pasta, exe).into_iter().max().map(|(_, p)| p).or_else(direto)
 }
 
 fn mailpit_exe(c: &Cfg) -> Option<PathBuf> {
@@ -956,6 +981,14 @@ fn mailpit_exe(c: &Cfg) -> Option<PathBuf> {
 // bin\postgresql\bin ou bin\postgresql\<versão>\bin (o zip oficial traz a pasta pgsql, que vira a da versão)
 fn postgres_exe(c: &Cfg) -> Option<PathBuf> {
     exe_opcional(c, "postgresql", "bin/postgres.exe")
+}
+
+// O que abre a pasta de dados: ela só serve na versão principal que a criou (o PG_VERSION dela: "18", ou "9.6" nos
+// antigos). Sem dados ainda, ou sem essa versão na bin, o mais novo.
+fn postgres_dos_dados(c: &Cfg, home: &Path) -> Option<PathBuf> {
+    let dos_dados: Vec<u32> = fs::read_to_string(home.join("postgres-data/PG_VERSION")).unwrap_or_default().trim().split('.').filter_map(|n| n.parse().ok()).collect();
+    let da_versao = exes_por_versao(c, "postgresql", "bin/postgres.exe").into_iter().filter(|(v, _)| !dos_dados.is_empty() && v.starts_with(&dos_dados)).max();
+    da_versao.map(|(_, p)| p).or_else(|| postgres_exe(c))
 }
 
 fn redis_exe(c: &Cfg) -> Option<PathBuf> {
@@ -1197,13 +1230,14 @@ fn open_url(url: String) -> Result<(), String> {
     browse(&url)
 }
 
+fn heidi_exe(c: &Cfg) -> Result<PathBuf, String> {
+    let exe = Path::new(&c.bin).join("heidisql/heidisql.exe");
+    if exe.exists() { Ok(exe) } else { Err(format!("O HeidiSQL ainda não está em {}. Instale em Ajustes → Componentes.", fwd(&exe))) }
+}
+
 // Abre o HeidiSQL na tela de sessões, pra você escolher o banco.
 fn open_heidi(c: &Cfg) -> Result<(), String> {
-    let exe = Path::new(&c.bin).join("heidisql/heidisql.exe");
-    if !exe.exists() {
-        return Err(format!("HeidiSQL não encontrado em {}", fwd(&exe)));
-    }
-    Command::new(exe).spawn().map(|_| ()).map_err(|e| e.to_string())
+    Command::new(heidi_exe(c)?).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
@@ -1338,17 +1372,7 @@ fn main() {
             // Preferência "iniciar serviços ao abrir"
             if load_cfg(&app.state::<App>().home).auto_start {
                 let a = app.handle().clone();
-                thread::spawn(move || {
-                    let st = a.state::<App>();
-                    for s in marcados(&load_cfg(&st.home)) {
-                        if let Err(e) = do_start(&st, s) {
-                            menu::erro(&a, &e);
-                        }
-                    }
-                    if let Err(e) = procs::start_autorun(&st) {
-                        menu::erro(&a, &e);
-                    }
-                });
+                thread::spawn(move || iniciar_marcados(&a));
             }
 
             // menu da bandeja completo; é refeito sozinho quando o estado muda
@@ -1377,9 +1401,9 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![status, start, stop, reload_sites, terminal, terminais, open_url, open_www, open_db, ssl_trusted, trust_ca, project::create_project, project::project_preparar, project::sites_info, components::components, components::install_component, components::php_disponiveis, components::php_instalar, components::php_patch, components::php_atualizar_patch, phpini::php_trocar, phpini::versoes, phpini::php_config, phpini::php_aplicar, site_open, proxy_salvar, proxy_remover, ferramenta_trocar, site_php, components::versoes_disponiveis, components::versao_instalar, components::atualizacoes, components::atualizar, ngrok::compartilhar, ngrok::compartilhar_parar, get_config, save_config,
             procs::procs_list, procs::proc_save, procs::proc_delete, procs::proc_autorun, procs::procs_iniciar_marcados, procs::procs_parar_todos, procs::proc_start, procs::proc_stop, procs::proc_log,
-            dbtools::db_list, dbtools::db_backup, dbtools::db_backup_um, dbtools::db_backups, dbtools::db_abrir_backups, dbtools::db_criar, dbtools::db_copiar, dbtools::db_apagar, dbtools::db_consultas, dbtools::db_consultas_estado, dbtools::db_import_sql, dbtools::db_import_legacy,
+            dbtools::db_list, dbtools::db_backup, dbtools::db_backup_um, dbtools::db_backups, dbtools::db_abrir_backups, dbtools::db_criar, dbtools::db_copiar, dbtools::db_apagar, dbtools::db_consultas, dbtools::db_consultas_estado, dbtools::db_heidi, dbtools::db_voltar, dbtools::db_comparar, dbtools::db_raiox_estado, dbtools::db_raiox_ligar, dbtools::db_raiox_parar, dbtools::db_import_sql, dbtools::db_import_legacy,
             extras::porta_dono, extras::encerrar_dono_porta, extras::vcredist_ok, extras::vc2012_falta, extras::adminer_abrir, extras::get_autostart, extras::set_autostart, extras::log_tail, extras::log_lista, extras::log_limpar, extras::registrar_erro, extras::atualizacao_ver, extras::atualizacao_instalar, extras::hosts_faltando, extras::hosts_completar, extras::diagnostico, xdebug::xdebug_toggle, envpath::path_recarregar, limpeza::limpeza_previa, limpeza::limpeza_executar,
-            firewall::fw_exes, firewall::fw_listar, firewall::fw_criar, firewall::fw_ligar, firewall::fw_editar, firewall::fw_remover])
+            firewall::fw_alvos, firewall::fw_simular, firewall::fw_liberar, firewall::fw_exes, firewall::fw_listar, firewall::fw_criar, firewall::fw_ligar, firewall::fw_editar, firewall::fw_remover])
         .build(tauri::generate_context!())
         .expect("erro ao iniciar o Elefante")
         .run(|app, ev| {
@@ -1499,6 +1523,12 @@ mod tests {
         save_cfg(&h, &Cfg { http_port: 8080, ..Cfg::default() }).unwrap();
         assert!(!h.join("config.json.tmp").exists());
         assert_eq!(load_cfg(&h).http_port, 8080);
+        // salvo em ANSI: o ã de um byte só não é UTF-8
+        let ansi = b"{\"www\":\"C:/S\xe3o\"}";
+        fs::write(h.join("config.json"), ansi).unwrap();
+        load_cfg(&h);
+        assert_eq!(fs::read(h.join("config.json")).unwrap(), ansi);
+        assert_eq!(fs::read(h.join("config.json.bak")).unwrap(), ansi);
         let _ = fs::remove_dir_all(&h);
     }
 
@@ -1558,7 +1588,7 @@ mod tests {
         fs::write(&log, "motivo da queda").unwrap();
         let mut cmd = Command::new("cmd");
         cmd.args(["/c", "echo novo"]);
-        let _ = spawn(cmd, &log, &[]); // sai logo: aqui só importam os arquivos
+        lancar(cmd, &log).unwrap().wait().unwrap(); // até o fim: aqui só importam os arquivos
         assert_eq!(fs::read_to_string(log_anterior(&log)).unwrap(), "motivo da queda");
         assert!(fs::read_to_string(&log).unwrap().contains("novo"));
         let _ = fs::remove_dir_all(&h);
@@ -1654,9 +1684,10 @@ mod tests {
         let a = App::new(tmp("caidos"));
         let sai_com = |codigo: &str| Command::new("cmd").args(["/c", "exit", codigo]).creation_flags(NO_WINDOW).spawn().unwrap();
         for (svc, codigo) in [("mysql", "0"), ("proc:erro", "1"), ("proc:acabou", "0")] {
-            a.procs.lock().unwrap().insert(svc.into(), sai_com(codigo));
+            let mut ch = sai_com(codigo);
+            ch.wait().unwrap();
+            a.procs.lock().unwrap().insert(svc.into(), ch);
         }
-        thread::sleep(Duration::from_millis(600));
         for svc in ["mysql", "proc:erro", "proc:acabou"] {
             assert!(!running(&a, svc));
         }
@@ -1777,6 +1808,17 @@ mod tests {
         fs::write(pg.join("postgres.exe"), "").unwrap();
         assert_eq!(postgres_exe(&c), Some(pg.join("postgres.exe")), "a pasta pgsql do zip vira a pasta da versão");
         assert_eq!(marcados(&c), ["mysql", "postgres"], "sobe depois do MariaDB, antes dos servidores web");
+        // duas versões na bin: os dados só abrem na versão que os criou
+        let antiga = h.join("bin/postgresql/postgresql-18.4/bin/postgres.exe");
+        fs::create_dir_all(antiga.parent().unwrap()).unwrap();
+        fs::write(&antiga, "").unwrap();
+        assert_eq!(postgres_dos_dados(&c, &h), postgres_exe(&c), "sem dados ainda: a mais nova");
+        fs::create_dir_all(h.join("postgres-data")).unwrap();
+        fs::write(h.join("postgres-data/PG_VERSION"), "18\n").unwrap();
+        assert_eq!(postgres_dos_dados(&c, &h), Some(antiga));
+        fs::write(h.join("postgres-data/PG_VERSION"), "17\n").unwrap();
+        assert_eq!(postgres_dos_dados(&c, &h), postgres_exe(&c), "a versão dos dados saiu da bin");
+        fs::remove_dir_all(h.join("bin/postgresql/postgresql-18.4")).unwrap();
         assert_eq!(tool_dirs(&c).last(), Some(&pg), "psql e pg_dump no PATH, depois do PHP (as DLLs dele valem antes)");
         assert_eq!(portas(&c, "postgres"), [5432]);
         assert!(c.portas_todas().contains(&5432));
@@ -2047,6 +2089,64 @@ mod tests {
         do_start(&a, "apache").unwrap();
         so_nome_local_abre_o_site_padrao(c.http_port, c.https_port);
         do_stop(&a, "apache");
+        let _ = fs::remove_dir_all(&a.home);
+    }
+
+    // Parar o Redis grava as chaves: encerrado à força, ele só teria as do último salvamento automático.
+    #[test]
+    #[ignore = "sobe o Redis da C:/elefante/bin em porta livre: rode `cargo test servico_real -- --ignored`"]
+    fn servico_real_redis_parado_guarda_as_ultimas_chaves() {
+        let h = tmp("real-redis");
+        let c = Cfg { bin: "C:/elefante/bin".into(), redis_port: porta_sobrando(), ..Cfg::default() };
+        save_cfg(&h, &c).unwrap();
+        let a = App::new(h.clone());
+        let cli = redis_exe(&c).unwrap().with_file_name("redis-cli.exe").to_string_lossy().to_string();
+        let redis = |args: &[&str]| extras::run_text(&cli, &[&["-p", &c.redis_port.to_string()], args].concat()).trim().to_string();
+        do_start(&a, "redis").unwrap();
+        let gravou = redis(&["set", "fila", "pedido"]);
+        do_stop(&a, "redis");
+        do_start(&a, "redis").unwrap();
+        let leu = redis(&["get", "fila"]);
+        do_stop(&a, "redis");
+        assert_eq!((gravou.as_str(), leu.as_str(), in_use(c.redis_port)), ("OK", "pedido", false));
+        let _ = fs::remove_dir_all(&h);
+    }
+
+    // PHP que demora mais que os 60 s padrão do Apache, como num breakpoint do Xdebug, e envio acima dos 64 MB.
+    #[test]
+    #[ignore = "sobe o Apache e o Nginx da C:/elefante/bin e leva 1 min: rode `cargo test servico_real -- --ignored`"]
+    fn servico_real_php_lento_e_envio_grande_passam() {
+        let (a, c) = app_real("real-limites");
+        let c = Cfg { php: menu::versions(Path::new("C:/elefante/bin/php")).into_iter().find(|v| v.contains("-nts-")).unwrap(), ssl: false, ..c }; // NTS: o Apache usa o php-cgi
+        save_cfg(&a.home, &c).unwrap();
+        fs::write(a.home.join("www/loja/demora.php"), "<?php set_time_limit(0); sleep(65); echo 'PRONTO';").unwrap();
+        fs::write(a.home.join("www/loja/envio.php"), "<?php echo 'RECEBEU ', $_SERVER['CONTENT_LENGTH'];").unwrap();
+        fs::write(a.home.join("grande"), vec![b'x'; 70 << 20]).unwrap();
+        do_start(&a, "apache").unwrap();
+        do_start(&a, "nginx").unwrap();
+        let curl = |porta: u16, args: &[&str], pagina: &str| {
+            let url = format!("http://127.0.0.1:{porta}/{pagina}");
+            extras::run_text("curl.exe", &[&["-s", "-m", "120", "-w", " %{http_code}", "-H", "Host: loja.lvh.me"], args, &[url.as_str()]].concat())
+        };
+        let corpo = format!("@{}", fwd(&a.home.join("grande")));
+        let envio = curl(c.nginx_http_port, &["-X", "POST", "-H", "Content-Type: application/octet-stream", "--data-binary", &corpo], "envio.php");
+        let demora = curl(c.http_port, &[], "demora.php");
+        do_stop(&a, "nginx");
+        do_stop(&a, "apache");
+        assert_eq!((envio.as_str(), demora.as_str()), ("RECEBEU 73400320 200", "PRONTO 200"));
+        let _ = fs::remove_dir_all(&a.home);
+    }
+
+    // Conta do Windows com acento: a pasta de dados do app fica dentro dela.
+    #[test]
+    #[ignore = "sobe o Nginx da C:/elefante/bin em porta livre: rode `cargo test servico_real -- --ignored`"]
+    fn servico_real_nginx_abre_numa_pasta_com_acento() {
+        let (a, c) = app_real("José Ação");
+        let r = do_start(&a, "nginx");
+        let codigo = r.is_ok().then(|| pedir(c.nginx_http_port, "loja.lvh.me", "/composer.json").0);
+        do_stop(&a, "nginx");
+        assert_eq!((r, codigo), (Ok(()), Some(200)));
+        assert!(a.home.join("logs/nginx-error.log").is_file());
         let _ = fs::remove_dir_all(&a.home);
     }
 

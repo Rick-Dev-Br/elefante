@@ -12,6 +12,7 @@ struct Tunel {
     host: String,
 }
 static TUNEL: Mutex<Option<Tunel>> = Mutex::new(None);
+static ABRINDO: Mutex<()> = Mutex::new(()); // um pedido por vez: dois juntos deixariam um ngrok no ar sem ninguém para parar
 const ESPERA_LINK: Duration = Duration::from_secs(20);
 const SEM_CONTA: &str = "O ngrok pede uma conta grátis. Crie em dashboard.ngrok.com, copie o authtoken e rode no Terminal do Elefante: ngrok config add-authtoken <seu token>. Depois compartilhe de novo.";
 
@@ -64,13 +65,18 @@ fn destino(st: &App, site: &str) -> Result<(&'static str, u16, String), String> 
 
 #[tauri::command(async)]
 pub fn compartilhar(st: State<App>, site: String) -> Result<String, String> {
+    abrir(&st, site)
+}
+
+fn abrir(st: &App, site: String) -> Result<String, String> {
+    let _t = ABRINDO.lock().unwrap_or_else(|e| e.into_inner());
     let c = load_cfg(&st.home);
     let exe = Path::new(&c.bin).join("ngrok").join("ngrok.exe");
     if !exe.is_file() {
         return Err("Para compartilhar, instale o ngrok em Ajustes → Componentes e tente de novo.".into());
     }
-    let (svc, porta, host) = destino(&st, &site)?;
-    do_stop(&st, "ngrok");
+    let (svc, porta, host) = destino(st, &site)?;
+    do_stop(st, "ngrok");
     let logs = st.home.join("logs");
     fs::create_dir_all(&logs).map_err(|e| e.to_string())?;
     let log = logs.join("ngrok.log");
@@ -108,6 +114,44 @@ pub fn compartilhar_parar(st: State<App>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Dois sites compartilhados quase juntos: fica um link só, o último, e parar derruba o ngrok dele.
+    #[test]
+    #[ignore = "compila um ngrok falso com o .NET do Windows: rode `cargo test ngrok_real -- --ignored`"]
+    fn ngrok_real_dois_pedidos_juntos_deixam_um_link_so() {
+        let h = std::env::temp_dir().join(format!("elefante-teste-ngrok-dois-{}", std::process::id()));
+        for d in ["www/a", "www/b", "bin/ngrok"] {
+            fs::create_dir_all(h.join(d)).unwrap();
+        }
+        // demora a abrir, como o de verdade, e escreve o PID numa pasta: é por ela que o teste conta os vivos
+        let fonte = r#"using System; using System.IO; class P { static void Main(string[] a) { File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, System.Diagnostics.Process.GetCurrentProcess().Id + ".pid"), ""); System.Threading.Thread.Sleep(1200); Console.WriteLine("{\"url\":\"https://" + a[2].Substring(14) + "\"}"); System.Threading.Thread.Sleep(30000); } }"#;
+        firewall::ps(&format!("Add-Type -OutputType ConsoleApplication -OutputAssembly {} -TypeDefinition {}", firewall::ps_str(&win_path(&h.join("bin/ngrok/ngrok.exe"))), firewall::ps_str(fonte))).unwrap();
+        let c = Cfg { bin: fwd(&h.join("bin")), www: fwd(&h.join("www")), ssl: false, ..Cfg::default() };
+        save_cfg(&h, &c).unwrap();
+        let st = App::new(h.clone());
+        let servidor = Command::new("ping").args(["-n", "30", "127.0.0.1"]).creation_flags(NO_WINDOW).stdout(Stdio::null()).spawn().unwrap();
+        st.subiu_com.lock().unwrap().insert("apache".into(), (c.clone(), sites_signature(&c)));
+        st.procs.lock().unwrap().insert("apache".into(), servidor);
+        let links = thread::scope(|s| {
+            let a = s.spawn(|| abrir(&st, "a".into()));
+            thread::sleep(Duration::from_millis(400));
+            let b = s.spawn(|| abrir(&st, "b".into()));
+            (a.join().unwrap(), b.join().unwrap())
+        });
+        let vivos = || {
+            let lista = extras::run_text("tasklist", &["/fi", "imagename eq ngrok.exe", "/nh", "/fo", "csv"]);
+            fs::read_dir(h.join("bin/ngrok")).unwrap().flatten().filter(|e| e.path().file_stem().is_some_and(|p| lista.contains(&format!("\"{}\"", p.to_string_lossy())))).count()
+        };
+        let (na_tela, no_ar) = (link(&st), vivos());
+        do_stop(&st, "ngrok");
+        let depois = vivos();
+        for mut p in std::mem::take(&mut *st.procs.lock().unwrap()).into_values() {
+            jobs::encerrar(&mut p);
+        }
+        let _ = fs::remove_dir_all(&h);
+        assert_eq!(links, (Ok("https://a.lvh.me".into()), Ok("https://b.lvh.me".into())));
+        assert_eq!((na_tela, no_ar, depois), (Some(("b".into(), "https://b.lvh.me".into())), 1, 0));
+    }
 
     // O servidor no ar só conhece os sites de quando subiu: com outros nos Ajustes ou no disco, o link abriria o errado.
     #[test]

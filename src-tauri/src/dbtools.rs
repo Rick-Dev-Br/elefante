@@ -27,10 +27,22 @@ fn out(prog: &Path, args: &[String]) -> Result<String, String> {
     }
 }
 
+// Pela entrada, e não por -e: o mysql.exe lê os argumentos no charset do Windows e estraga nome com acento.
 fn sql(c: &Cfg, port: u16, q: &str) -> Result<String, String> {
-    let mut a = conn(port);
-    a.extend(["-N".to_string(), "-B".to_string(), "-e".to_string(), q.to_string()]);
-    out(&bin(c, "mysql.exe"), &a)
+    let exe = bin(c, "mysql.exe");
+    let falha = |e: std::io::Error| format!("{}: {e}", exe.display());
+    let mut ch = Command::new(&exe).args(conn(port)).args(["-N", "-B", "--skip-reconnect"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).creation_flags(NO_WINDOW).spawn().map_err(falha)?;
+    let mut entrada = ch.stdin.take().unwrap(); // é piped
+    let q = q.to_string();
+    // em outra thread: a resposta pode encher a saída antes de a entrada acabar
+    let escritor = thread::spawn(move || entrada.write_all(q.as_bytes()));
+    let o = ch.wait_with_output().map_err(falha)?;
+    let _ = escritor.join(); // o mysql que para num erro fecha a entrada: quem conta o motivo é o stderr
+    if o.status.success() {
+        Ok(String::from_utf8_lossy(&o.stdout).to_string())
+    } else {
+        Err(String::from_utf8_lossy(&o.stderr).trim().to_string())
+    }
 }
 
 fn user_dbs(c: &Cfg, port: u16) -> Result<Vec<String>, String> {
@@ -41,8 +53,9 @@ fn user_dbs(c: &Cfg, port: u16) -> Result<Vec<String>, String> {
         .collect())
 }
 
+// Um nome por banco: só o que o Windows não aceita em nome de arquivo (e o próprio %) vira %XX.
 fn nome_arquivo(d: &str) -> String {
-    d.chars().map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '_' }).collect()
+    d.chars().map(|ch| if ch.is_control() || r#"<>:"/\|?*%"#.contains(ch) { format!("%{:02X}", ch as u32) } else { ch.to_string() }).collect()
 }
 
 fn nome_ok(d: &str) -> bool {
@@ -117,14 +130,60 @@ pub fn db_list(st: State<App>) -> Result<Lista, String> {
 
 // ---- backup ----
 
+#[link(name = "kernel32")]
+extern "system" {
+    fn MultiByteToWideChar(pagina: u32, flags: u32, texto: *const u8, tam: i32, wide: *mut u16, tam_wide: i32) -> i32;
+}
+
+// O texto que, ao passar pelo charset do Windows, chega ao programa com os bytes UTF-8 de `s`.
+fn utf8_no_argumento(s: &str) -> String {
+    let mut w = vec![0u16; s.len()]; // nunca há mais letras que bytes
+    let n = unsafe { MultiByteToWideChar(0, 0, s.as_ptr(), s.len() as i32, w.as_mut_ptr(), w.len() as i32) };
+    String::from_utf16_lossy(&w[..n.max(0) as usize])
+}
+
+// O banco de onde o .sql saiu: o USE do começo do arquivo. O nome do arquivo não basta: nos backups antigos, loja-nova e
+// loja_nova têm o mesmo.
+fn banco_do_sql(arquivo: &Path) -> Option<String> {
+    let mut r = BufReader::new(fs::File::open(arquivo).ok()?.take(8192));
+    let mut linha = Vec::new();
+    while r.read_until(b'\n', &mut linha).ok()? > 0 {
+        if let Some(Cmd::Use(nome)) = comando(&linha) {
+            return Some(nome);
+        }
+        linha.clear();
+    }
+    None
+}
+
 // Backup de um banco como .sql (o --databases põe o USE no arquivo; o `filtrar` sabe pular isso ao importar).
 fn dump_um(c: &Cfg, d: &str, arquivo: &Path) -> Result<(), String> {
-    let mut a = conn(c.mysql_port);
-    a.extend(["--single-transaction", "--routines", "--events", "--triggers", "--databases"].map(String::from));
-    a.push(d.to_string());
-    a.push(format!("--result-file={}", arquivo.display()));
-    out(&bin(c, "mysqldump.exe"), &a).map(|_| ()).map_err(|e| {
-        let _ = fs::remove_file(arquivo); // arquivo pela metade não pode parecer um backup
+    // o mysqldump lê os argumentos no charset do Windows: ele grava com um nome simples, na pasta do arquivo
+    let pasta = arquivo.parent().unwrap_or(Path::new("."));
+    let tmp = pasta.join("dump.tmp");
+    let rodar = |nome: &str| -> Result<(), String> {
+        let o = Command::new(bin(c, "mysqldump.exe"))
+            .args(conn(c.mysql_port))
+            .args(["--single-transaction", "--routines", "--events", "--triggers", "--result-file=dump.tmp", "--databases", nome])
+            .current_dir(pasta)
+            .creation_flags(NO_WINDOW)
+            .output()
+            .map_err(|e| e.to_string())?;
+        if o.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&o.stderr).trim().to_string()) }
+    };
+    let r = if d.is_ascii() {
+        rodar(d)
+    } else {
+        // o MariaDB mais novo já lê os argumentos em UTF-8, e nele o banco só existe com o nome direto
+        match rodar(&utf8_no_argumento(d)) {
+            Err(e) if e.contains("1049") => rodar(d),
+            r => r,
+        }
+        // o Windows troca letra que o charset dele não tem por uma parecida, e outro banco pode ter esse nome
+        .and_then(|()| if banco_do_sql(&tmp).as_deref() == Some(d) { Ok(()) } else { Err("o mysqldump leu outro nome de banco".into()) })
+    };
+    r.and_then(|()| fs::rename(&tmp, arquivo).map_err(|e| e.to_string())).map_err(|e| {
+        let _ = fs::remove_file(&tmp); // arquivo pela metade não pode parecer um backup
         format!("O backup de '{d}' parou no meio: {e}")
     })
 }
@@ -189,7 +248,7 @@ pub struct ArquivoBackup {
 #[derive(Serialize)]
 pub struct Backup {
     nome: String,
-    tipo: &'static str, // automatico | manual | antes-de-apagar
+    tipo: &'static str, // automatico | manual | antes-de-apagar | antes-de-voltar
     quando: String,     // 08/11/2026 14:02
     mb: f64,
     arquivos: Vec<ArquivoBackup>,
@@ -227,6 +286,7 @@ fn ler_backups(pasta: &Path) -> Vec<Backup> {
                 n if n.starts_with("auto-") => "automatico",
                 n if n.starts_with("db-") => "manual",
                 n if n.starts_with("antes-de-apagar-") => "antes-de-apagar",
+                n if n.starts_with("antes-de-voltar-") => "antes-de-voltar",
                 _ => return None, // inclui as pastas .parcial-
             };
             let mut arquivos: Vec<ArquivoBackup> = fs::read_dir(e.path())
@@ -235,7 +295,7 @@ fn ler_backups(pasta: &Path) -> Vec<Backup> {
                 .flatten()
                 .filter(|a| a.path().extension().is_some_and(|x| x == "sql"))
                 .map(|a| ArquivoBackup {
-                    banco: a.path().file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
+                    banco: banco_do_sql(&a.path()).or_else(|| Some(a.path().file_stem()?.to_string_lossy().to_string())).unwrap_or_default(),
                     caminho: win_path(&a.path()),
                     mb: em_mb(a.metadata().map(|m| m.len()).unwrap_or(0)),
                 })
@@ -288,10 +348,18 @@ fn precisa_automatico(pasta: &Path) -> bool {
         .is_none_or(|idade| idade >= DIA)
 }
 
-// Só as pastas auto-: backup manual e o de antes de apagar nunca saem daqui.
-fn limpar_automaticos(pasta: &Path, manter: usize) {
+// Só as pastas auto-: backup manual e o de antes de apagar nunca saem daqui. Fica também a última com cada um de `bancos`:
+// se o backup de um deles vem falhando, ela pode ser a única cópia dele.
+fn limpar_automaticos(pasta: &Path, manter: usize, bancos: &[String]) {
     let v = automaticos(pasta);
-    for p in &v[..v.len().saturating_sub(manter)] {
+    let velhas = &v[..v.len().saturating_sub(manter)];
+    if velhas.is_empty() {
+        return;
+    }
+    let backups = ler_backups(pasta);
+    let ultima = |d: &String| backups.iter().find(|b| b.tipo == "automatico" && b.arquivos.iter().any(|a| a.banco == *d));
+    let ficam: Vec<PathBuf> = bancos.iter().filter_map(ultima).map(|b| pasta.join(&b.nome)).collect();
+    for p in velhas.iter().filter(|p| !ficam.contains(p)) {
         let _ = fs::remove_dir_all(p);
     }
 }
@@ -302,9 +370,9 @@ fn backup_automatico(c: &Cfg) -> Result<(), String> {
         return Ok(());
     }
     let pasta = Path::new(&c.backups);
-    salvar_bancos(c, &dbs, &pasta.join(format!("auto-{}", extras::stamp())))?;
-    limpar_automaticos(pasta, MANTER_AUTOMATICOS);
-    Ok(())
+    let r = salvar_bancos(c, &dbs, &pasta.join(format!("auto-{}", extras::stamp())));
+    limpar_automaticos(pasta, MANTER_AUTOMATICOS, &dbs); // também com um banco falhando: sem isso as pastas só cresciam
+    r
 }
 
 // ponytail: sem compressão (5 cópias ocupam 5x o tamanho dos dumps); comprimir se o espaço apertar
@@ -372,10 +440,8 @@ fn outro_servidor(db: &str) -> String {
 // Confere o servidor na mesma conexão do DROP: entre o backup e ele, a porta pode passar para outro MariaDB. O SELECT dá
 // o erro 1242 se for outro, e o mysql para no primeiro erro.
 fn apagar(c: &Cfg, da_lista: &str, db: &str) -> Result<(), String> {
-    let mut a = conn(c.mysql_port);
-    a.extend(["--skip-reconnect".to_string(), "-e".into()]);
-    a.push(format!("SELECT IF({SERVIDOR}='{}', 1, (SELECT 1 UNION SELECT 2)); DROP DATABASE `{}`", da_lista.replace('\'', ""), db.replace('`', "``")));
-    out(&bin(c, "mysql.exe"), &a).map(|_| ()).map_err(|e| if e.contains("ERROR 1242") { outro_servidor(db) } else { e })
+    let q = format!("SELECT IF({SERVIDOR}='{}', 1, (SELECT 1 UNION SELECT 2)); DROP DATABASE `{}`", da_lista.replace('\'', ""), db.replace('`', "``"));
+    sql(c, c.mysql_port, &q).map(|_| ()).map_err(|e| if e.contains("ERROR 1242") { outro_servidor(db) } else { e })
 }
 
 // Só apaga no servidor da lista que a pessoa viu, e depois que o backup de segurança terminou. Devolve a pasta dele.
@@ -396,6 +462,425 @@ pub fn db_apagar(st: State<App>, servidor: String, db: String) -> Result<String,
     let c = cfg_banco(&st);
     let dir = apagar_com_backup(&c, &servidor, &db)?;
     Ok(format!("Banco '{db}' apagado. A cópia de segurança ficou em {}", fwd(&dir)))
+}
+
+// ---- voltar um banco para um backup dele ----
+
+fn recriar(c: &Cfg, db: &str, charset: &str, arq: &Path, aviso: impl FnMut(u8) + Send + 'static) -> Result<(), String> {
+    let arquivo = fs::File::open(arq).map_err(|e| e.to_string())?;
+    let nome = db.replace('`', "``");
+    sql(c, c.mysql_port, &format!("DROP DATABASE IF EXISTS `{nome}`; CREATE DATABASE `{nome}` {charset}"))?;
+    importar(c, db, arquivo, aviso)
+}
+
+// O banco de agora é salvo antes de sair. Se o backup escolhido não entrar inteiro, ele volta desse salvamento.
+fn voltar(c: &Cfg, da_lista: &str, db: &str, arq: &Path, aviso: impl FnMut(u8) + Send + 'static) -> Result<PathBuf, String> {
+    if servidor(c)? != da_lista {
+        return Err(outro_servidor(db));
+    }
+    banco_existe(c, db)?;
+    if !arq.is_file() {
+        return Err("Esse backup saiu da pasta. Atualize a tela e escolha outro.".into());
+    }
+    // sem isso, um banco latin1 voltaria como utf8mb4 e as tabelas novas nasceriam com outro charset
+    let charset = sql(c, c.mysql_port, &format!("SELECT CONCAT('CHARACTER SET ', DEFAULT_CHARACTER_SET_NAME, ' COLLATE ', DEFAULT_COLLATION_NAME) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='{}'", db.replace('\\', "\\\\").replace('\'', "''")))?;
+    let dir = Path::new(&c.backups).join(format!("antes-de-voltar-{}-{}", nome_arquivo(db), extras::stamp()));
+    salvar_bancos(c, &[db.to_string()], &dir).map_err(|e| format!("O banco '{db}' continua como estava, porque o backup de segurança parou antes de voltar.\n{e}"))?;
+    apagar(c, da_lista, db)?;
+    if let Err(e) = recriar(c, db, charset.trim(), arq, aviso) {
+        let salvo = dir.join(format!("{}.sql", nome_arquivo(db)));
+        return Err(match recriar(c, db, charset.trim(), &salvo, |_| {}) {
+            Ok(()) => format!("Esse backup não entrou inteiro, e o banco '{db}' ficou como estava antes. Escolha outro backup.\n{e}"),
+            Err(e2) => format!("Esse backup não entrou inteiro. O banco '{db}' de antes está salvo em {}: use Restaurar nele.\n{e}\n{e2}", fwd(&dir)),
+        });
+    }
+    Ok(dir)
+}
+
+#[tauri::command(async)]
+pub fn db_voltar(app: AppHandle, st: State<App>, servidor: String, db: String, caminho: String) -> Result<String, String> {
+    precisa_mariadb(&st)?;
+    let c = cfg_banco(&st);
+    // só um backup da lista, e só no banco de onde ele saiu
+    if !ler_backups(Path::new(&c.backups)).iter().flat_map(|b| &b.arquivos).any(|a| a.caminho == caminho && a.banco == db) {
+        return Err("Esse backup saiu da pasta. Atualize a tela e escolha outro.".into());
+    }
+    let dir = voltar(&c, &servidor, &db, Path::new(&caminho), aviso_de(&app))?;
+    Ok(format!("'{db}' voltou para o backup. O que estava nele antes ficou salvo em {}", fwd(&dir)))
+}
+
+// ---- comparar a estrutura de dois bancos ----
+
+#[derive(Default, Debug)]
+struct Tabela {
+    criar: String,
+    colunas: Vec<(String, String)>,     // na ordem da tabela: (`nome`, definição)
+    chaves: BTreeMap<String, String>,   // como se apaga ("KEY `x`") -> a linha inteira
+    opcoes: String,
+}
+
+// O -B do mysql escreve a quebra de linha como \n, o tab como \t e a barra como \\.
+fn sem_escape(s: &str) -> String {
+    let (mut o, mut it) = (String::new(), s.chars());
+    while let Some(ch) = it.next() {
+        match (ch, if ch == '\\' { it.next() } else { None }) {
+            ('\\', Some('n')) => o.push('\n'),
+            ('\\', Some('t')) => o.push('\t'),
+            ('\\', Some('0')) => o.push('\0'),
+            ('\\', Some(x)) => o.push(x),
+            _ => o.push(ch),
+        }
+    }
+    o
+}
+
+// "`nome` resto" -> ("`nome`", "resto"), com a crase dobrada dentro do nome
+fn nome_e_resto(s: &str) -> Option<(&str, &str)> {
+    let b = s.as_bytes();
+    let mut i = 1;
+    while b.first() == Some(&b'`') && i < b.len() {
+        if b[i] == b'`' {
+            if b.get(i + 1) != Some(&b'`') {
+                return Some((&s[..=i], s[i + 1..].trim_start()));
+            }
+            i += 1;
+        }
+        i += 1;
+    }
+    None
+}
+
+fn ler_tabela(criar: &str) -> Tabela {
+    let mut t = Tabela::default();
+    let linhas: Vec<&str> = criar.lines().collect();
+    let fim = linhas.iter().rposition(|l| l.starts_with(')')).unwrap_or(linhas.len().saturating_sub(1));
+    for l in linhas.iter().take(fim).skip(1) {
+        let l = l.trim().trim_end_matches(',');
+        if let Some((nome, def)) = nome_e_resto(l) {
+            t.colunas.push((nome.into(), def.into()));
+        } else if l.starts_with("PRIMARY KEY") {
+            t.chaves.insert("PRIMARY KEY".into(), l.into());
+        } else if let Some((antes, nome)) = l.find('`').and_then(|i| Some((&l[..i], nome_e_resto(&l[i..])?))) {
+            let tipo = if !antes.starts_with("CONSTRAINT") { "KEY" } else if nome.1.starts_with("FOREIGN KEY") { "FOREIGN KEY" } else { "CONSTRAINT" };
+            t.chaves.insert(format!("{tipo} {}", nome.0), l.into());
+        }
+    }
+    // o contador do AUTO_INCREMENT é dado, não estrutura
+    t.opcoes = linhas.get(fim..).unwrap_or_default().join(" ").trim_start_matches(')').split_whitespace().filter(|p| !p.starts_with("AUTO_INCREMENT=")).collect::<Vec<_>>().join(" ");
+    t.criar = format!("{}\n) {}", linhas[..fim].join("\n"), t.opcoes);
+    t
+}
+
+fn estrutura(c: &Cfg, db: &str) -> Result<BTreeMap<String, Tabela>, String> {
+    let nomes = sql(c, c.mysql_port, &format!("SHOW FULL TABLES FROM `{}` WHERE Table_type='BASE TABLE'", db.replace('`', "``")))?;
+    let q: String = nomes
+        .lines()
+        .filter_map(|l| l.split_once('\t'))
+        .map(|(n, _)| format!("SHOW CREATE TABLE `{}`.`{}`;\n", db.replace('`', "``"), sem_escape(n).replace('`', "``")))
+        .collect();
+    let criar = sql(c, c.mysql_port, &q)?;
+    Ok(criar.lines().filter_map(|l| l.split_once('\t')).map(|(nome, criar)| (sem_escape(nome), ler_tabela(&sem_escape(criar)))).collect())
+}
+
+fn charset(opcoes: &str) -> Vec<&str> {
+    opcoes.split_whitespace().filter(|p| p.starts_with("CHARSET=") || p.starts_with("COLLATE=")).collect()
+}
+
+// Coluna de texto sem charset próprio
+fn usa_o_da_tabela(def: &str) -> bool {
+    let tipo = def.split(|ch: char| !ch.is_ascii_alphabetic()).next().unwrap_or_default();
+    ["char", "varchar", "tinytext", "text", "mediumtext", "longtext", "enum", "set"].contains(&tipo) && !def.contains(" CHARACTER SET ")
+}
+
+// O SQL que deixa `alvo` com a estrutura de `modelo`. O que só existe no alvo vem comentado: apagar perde dados, e uma
+// coluna renomeada aparece como uma nova mais uma que sobrou.
+fn diferenca(modelo: &BTreeMap<String, Tabela>, alvo: &BTreeMap<String, Tabela>) -> Vec<String> {
+    let id = |n: &str| format!("`{}`", n.replace('`', "``"));
+    // `tabela` -> as colunas de texto que vão para o charset do modelo. O da tabela só vale para coluna nova: as que já
+    // existem guardam o de antes, e entram uma a uma
+    let texto: BTreeMap<String, Vec<&String>> = modelo
+        .iter()
+        .filter(|(n, m)| alvo.get(*n).is_some_and(|a| charset(&m.opcoes) != charset(&a.opcoes)))
+        .map(|(n, m)| (id(n), m.colunas.iter().filter(|(_, d)| usa_o_da_tabela(d)).map(|(c, _)| c).collect()))
+        .collect();
+    let tem = |t: &str, colunas: &str| texto.get(t).is_some_and(|l| l.iter().any(|c| colunas.contains(c.as_str())));
+    // o MariaDB não troca o charset de uma coluna com chave estrangeira: ela sai antes de tudo e volta no fim
+    let soltas: Vec<(&String, &String, &String)> = alvo
+        .iter()
+        .flat_map(|(n, a)| a.chaves.iter().map(move |(k, l)| (n, k, l)))
+        .filter(|(n, _, l)| l.split_once(" REFERENCES ").is_some_and(|(de, para)| tem(&id(n), de) || nome_e_resto(para).is_some_and(|(t, colunas)| tem(t, colunas))))
+        .collect();
+    let mut v: Vec<String> = soltas.iter().map(|(n, k, _)| format!("ALTER TABLE {} DROP {k};", id(n))).collect();
+    for (nome, m) in modelo {
+        let t = id(nome);
+        let solta = |k: &String| soltas.iter().any(|(n, x, _)| *n == nome && *x == k);
+        let Some(a) = alvo.get(nome) else {
+            v.push(format!("{};", m.criar));
+            continue;
+        };
+        // antes das colunas: coluna sem charset próprio usa o da tabela
+        if m.opcoes != a.opcoes {
+            v.push(format!("ALTER TABLE {t} {};", m.opcoes));
+        }
+        let mudou = |k: &&String| m.chaves.get(*k).is_some_and(|l| a.chaves[*k] != *l);
+        // a FK sai num comando próprio: o MariaDB não troca uma de mesmo nome no mesmo ALTER
+        let fks: Vec<String> = a.chaves.keys().filter(mudou).filter(|k| k.starts_with("FOREIGN") && !solta(k)).map(|k| format!("  DROP {k}")).collect();
+        if !fks.is_empty() {
+            v.push(format!("ALTER TABLE {t}\n{};", fks.join(",\n")));
+        }
+        let mut p: Vec<String> = a.chaves.keys().filter(mudou).filter(|k| !k.starts_with("FOREIGN")).map(|k| format!("  DROP {k}")).collect();
+        let mut antes = "FIRST".to_string();
+        for (col, def) in &m.colunas {
+            match a.colunas.iter().find(|(n, _)| n.eq_ignore_ascii_case(col)) {
+                None => p.push(format!("  ADD COLUMN {col} {def} {antes}")),
+                Some((_, d)) if d != def || texto.get(&t).is_some_and(|l| l.contains(&col)) => p.push(format!("  MODIFY COLUMN {col} {def}")),
+                _ => {}
+            }
+            antes = format!("AFTER {col}");
+        }
+        p.extend(m.chaves.iter().filter(|(k, l)| a.chaves.get(*k) != Some(*l) && !solta(k)).map(|(_, l)| format!("  ADD {l}")));
+        if !p.is_empty() {
+            v.push(format!("ALTER TABLE {t}\n{};", p.join(",\n")));
+        }
+        v.extend(a.colunas.iter().filter(|(n, _)| !m.colunas.iter().any(|(x, _)| x.eq_ignore_ascii_case(n))).map(|(n, _)| format!("-- ALTER TABLE {t} DROP COLUMN {n};")));
+        v.extend(a.chaves.keys().filter(|k| !m.chaves.contains_key(*k)).map(|k| format!("-- ALTER TABLE {t} DROP {k};")));
+    }
+    v.extend(soltas.iter().map(|(n, k, l)| format!("ALTER TABLE {} ADD {};", id(n), modelo.get(*n).and_then(|m| m.chaves.get(*k)).unwrap_or(l))));
+    v.extend(alvo.keys().filter(|k| !modelo.contains_key(*k)).map(|k| format!("-- DROP TABLE {};", id(k))));
+    v
+}
+
+#[derive(Serialize)]
+pub struct Comparacao {
+    mudancas: usize, // comandos que rodam
+    sobras: usize,   // comentados: o que só existe no alvo
+    sql: String,
+}
+
+// Só lê os dois bancos: o SQL é para você conferir e rodar.
+#[tauri::command(async)]
+pub fn db_comparar(st: State<App>, modelo: String, alvo: String) -> Result<Comparacao, String> {
+    precisa_mariadb(&st)?;
+    let c = cfg_banco(&st);
+    if modelo == alvo {
+        return Err("Escolha dois bancos diferentes para comparar.".into());
+    }
+    banco_existe(&c, &modelo)?;
+    banco_existe(&c, &alvo)?;
+    let v = diferenca(&estrutura(&c, &modelo)?, &estrutura(&c, &alvo)?);
+    let sobras = v.iter().filter(|s| s.starts_with("--")).count();
+    let mudancas = v.len() - sobras;
+    let corpo = v.join("\n\n");
+    // tabela nova pode apontar para outra que vem depois
+    let sql = if mudancas > 0 { format!("SET FOREIGN_KEY_CHECKS=0;\n\n{corpo}\n\nSET FOREIGN_KEY_CHECKS=1;\n") } else { corpo };
+    Ok(Comparacao { mudancas, sobras, sql })
+}
+
+// ---- raio-X: grava as consultas de um trecho de uso e agrupa as iguais ----
+// Usa o registro de lentas com o limite em zero, que traz o tempo e as linhas lidas de cada consulta.
+
+pub const RAIO_X: &str = "mysql-raiox.log";
+static RAIO_X_VOLTA: Mutex<Option<String>> = Mutex::new(None); // o SET GLOBAL que devolve a configuração de antes
+
+fn raiox_ligado(c: &Cfg) -> Result<bool, String> {
+    Ok(sql(c, c.mysql_port, "SELECT @@global.slow_query_log, @@global.slow_query_log_file")?.trim().split_once('\t').is_some_and(|(on, f)| on == "1" && f.ends_with(RAIO_X)))
+}
+
+fn raiox_ligar(c: &Cfg, logs: &Path) -> Result<(), String> {
+    let mut volta = RAIO_X_VOLTA.lock().unwrap_or_else(|e| e.into_inner());
+    if raiox_ligado(c)? {
+        return Ok(());
+    }
+    let antes = sql(c, c.mysql_port, "SELECT CONCAT('SET GLOBAL slow_query_log=0; SET GLOBAL slow_query_log_file=', QUOTE(@@global.slow_query_log_file), '; SET GLOBAL long_query_time=', @@global.long_query_time, '; SET GLOBAL min_examined_row_limit=', @@global.min_examined_row_limit, '; SET GLOBAL log_slow_filter=', QUOTE(@@global.log_slow_filter), '; SET GLOBAL log_output=', QUOTE(@@global.log_output), '; SET GLOBAL slow_query_log=', @@global.slow_query_log)")?;
+    let _ = fs::remove_file(logs.join(RAIO_X));
+    let arq = fwd(&logs.join(RAIO_X)).replace('\'', "''");
+    *volta = Some(sem_escape(antes.trim()));
+    sql(c, c.mysql_port, &format!("SET GLOBAL log_output='FILE'; SET GLOBAL slow_query_log=0; SET GLOBAL slow_query_log_file='{arq}'; SET GLOBAL min_examined_row_limit=0; SET GLOBAL log_slow_filter=''; SET GLOBAL long_query_time=0; SET GLOBAL slow_query_log=1")).map(|_| ())
+}
+
+#[derive(Serialize, Default, Debug, Clone)]
+pub struct Consulta {
+    sql: String, // sem os valores
+    vezes: u32,
+    na_pagina: u32, // quantas vezes na mesma conexão: no PHP, uma conexão costuma ser uma página
+    ms: f64,
+    pior_ms: f64,
+    lidas: u64, // linhas lidas na pior execução
+    devolvidas: u64,
+}
+
+#[derive(Serialize)]
+pub struct RaioX {
+    total: u32,
+    ms: f64,
+    paginas: usize,
+    consultas: Vec<Consulta>,
+}
+
+// Troca os valores por ? e junta listas, para a mesma consulta com outro id cair no mesmo grupo.
+fn sem_valores(q: &str) -> String {
+    let ch: Vec<char> = q.chars().collect();
+    let (mut o, mut i) = (String::new(), 0);
+    while i < ch.len() {
+        let c = ch[i];
+        if c == '`' {
+            let fim = ch[i + 1..].iter().position(|x| *x == '`').map_or(ch.len(), |p| i + p + 2);
+            o.extend(&ch[i..fim]);
+            i = fim;
+        } else if c == '\'' || c == '"' {
+            i += 1;
+            while i < ch.len() && !(ch[i] == c && ch.get(i + 1) != Some(&c)) {
+                i += if ch[i] == '\\' || ch[i] == c { 2 } else { 1 };
+            }
+            i += 1;
+            o.push('?');
+        } else if c == '/' && ch.get(i + 1) == Some(&'*') {
+            i += 2;
+            while i < ch.len() && !(ch[i] == '*' && ch.get(i + 1) == Some(&'/')) {
+                i += 1;
+            }
+            i += 2;
+        } else if c.is_ascii_digit() && !o.ends_with(|x: char| x.is_alphanumeric() || x == '_') {
+            while i < ch.len() && (ch[i].is_ascii_alphanumeric() || ch[i] == '.') {
+                i += 1;
+            }
+            o.push('?');
+        } else if c.is_whitespace() {
+            i += 1;
+            if !o.ends_with(' ') {
+                o.push(' ');
+            }
+        } else {
+            i += 1;
+            o.push(c);
+        }
+    }
+    let mut o = o.replace("-?", "?");
+    for (de, para) in [(" ,", ","), ("?, ?", "?"), ("?,?", "?"), ("( ?", "(?"), ("? )", "?)"), ("(?), (?)", "(?)"), ("(?),(?)", "(?)")] {
+        while o.contains(de) {
+            o = o.replace(de, para);
+        }
+    }
+    o.trim().trim_end_matches(';').trim().to_string()
+}
+
+fn conta_no_raiox(q: &str) -> bool {
+    let up = q.trim_start_matches('(').trim_start().to_ascii_uppercase();
+    ["SELECT", "INSERT", "UPDATE", "DELETE", "REPLACE", "WITH", "CALL"].iter().any(|v| up.starts_with(v)) && !up.contains("@@") && !up.contains("INFORMATION_SCHEMA")
+}
+
+fn analisar(r: impl BufRead) -> RaioX {
+    #[derive(Default)]
+    struct Item {
+        conexao: u64,
+        ms: f64,
+        lidas: u64,
+        devolvidas: u64,
+        sql: String,
+    }
+    let mut grupos: HashMap<String, (Consulta, HashMap<u64, u32>)> = HashMap::new();
+    let (mut atual, mut dentro, mut conexoes) = (Item::default(), false, HashSet::new());
+    let mut fechar = |it: &mut Item| {
+        let it = std::mem::take(it);
+        if !conta_no_raiox(it.sql.trim()) {
+            return;
+        }
+        conexoes.insert(it.conexao);
+        let chave = sem_valores(&it.sql);
+        let (g, por_conexao) = grupos.entry(chave.clone()).or_default();
+        g.sql = chave;
+        g.vezes += 1;
+        g.ms += it.ms;
+        g.pior_ms = g.pior_ms.max(it.ms);
+        if it.lidas >= g.lidas {
+            (g.lidas, g.devolvidas) = (it.lidas, it.devolvidas);
+        }
+        let n = por_conexao.entry(it.conexao).or_default();
+        *n += 1;
+        g.na_pagina = g.na_pagina.max(*n);
+    };
+    for l in r.split(b'\n').map_while(Result::ok) {
+        let l = String::from_utf8_lossy(&l);
+        let l = l.trim_end_matches('\r');
+        if l.starts_with("# User@Host:") {
+            fechar(&mut atual);
+            dentro = true;
+        } else if let Some(cab) = l.strip_prefix("# ") {
+            let p: Vec<&str> = cab.split_whitespace().collect();
+            for par in p.windows(2) {
+                match par[0] {
+                    "Thread_id:" => atual.conexao = par[1].parse().unwrap_or(0),
+                    "Query_time:" => atual.ms = par[1].parse::<f64>().unwrap_or(0.0) * 1000.0,
+                    "Rows_examined:" => atual.lidas = par[1].parse().unwrap_or(0),
+                    "Rows_sent:" => atual.devolvidas = par[1].parse().unwrap_or(0),
+                    _ => {}
+                }
+            }
+        } else if dentro && !(atual.sql.is_empty() && (l.starts_with("use ") || l.starts_with("SET timestamp="))) {
+            atual.sql.push_str(l);
+            atual.sql.push('\n');
+        }
+    }
+    fechar(&mut atual);
+    let mut v: Vec<Consulta> = grupos.into_values().map(|(g, _)| g).collect();
+    let (total, ms, paginas) = (v.iter().map(|g| g.vezes).sum(), v.iter().map(|g| g.ms).sum(), conexoes.len());
+    v.sort_by(|a, b| b.ms.total_cmp(&a.ms).then_with(|| a.sql.cmp(&b.sql)));
+    // as que pesam primeiro; a repetida e rápida entra mesmo fora das 60 mais demoradas
+    let mut n = 0;
+    v.retain(|g| {
+        n += 1;
+        n <= 60 || g.na_pagina >= 5
+    });
+    RaioX { total, ms, paginas, consultas: v }
+}
+
+// Volta a configuração, lê o arquivo e o apaga: ele tem os valores das consultas.
+fn raiox_parar(c: &Cfg, logs: &Path) -> Result<RaioX, String> {
+    let volta = RAIO_X_VOLTA.lock().unwrap_or_else(|e| e.into_inner()).take();
+    // sem o anterior (o Elefante reabriu no meio), os padrões do MariaDB
+    let volta = volta.unwrap_or_else(|| "SET GLOBAL slow_query_log=0; SET GLOBAL long_query_time=10; SET GLOBAL log_slow_filter=DEFAULT; SET GLOBAL slow_query_log_file=DEFAULT".into());
+    sql(c, c.mysql_port, &volta)?;
+    let arq = logs.join(RAIO_X);
+    let f = fs::File::open(&arq).map_err(|_| "A gravação ficou vazia. Ligue de novo, abra a página do seu site e depois pare.".to_string())?;
+    let r = analisar(BufReader::new(f));
+    let _ = fs::remove_file(&arq);
+    Ok(r)
+}
+
+#[tauri::command(async)]
+pub fn db_raiox_estado(st: State<App>) -> Result<bool, String> {
+    precisa_mariadb(&st)?;
+    raiox_ligado(&cfg_banco(&st))
+}
+
+#[tauri::command(async)]
+pub fn db_raiox_ligar(st: State<App>) -> Result<(), String> {
+    precisa_mariadb(&st)?;
+    let logs = st.home.join("logs");
+    fs::create_dir_all(&logs).map_err(|e| e.to_string())?;
+    raiox_ligar(&cfg_banco(&st), &logs)
+}
+
+#[tauri::command(async)]
+pub fn db_raiox_parar(st: State<App>) -> Result<RaioX, String> {
+    precisa_mariadb(&st)?;
+    raiox_parar(&cfg_banco(&st), &st.home.join("logs"))
+}
+
+// HeidiSQL já conectado no MariaDB daqui, com o banco aberto: sem passar pela lista de sessões, onde ficam os servidores
+// de fora.
+#[tauri::command(async)]
+pub fn db_heidi(st: State<App>, db: String) -> Result<(), String> {
+    precisa_mariadb(&st)?;
+    let c = cfg_banco(&st);
+    banco_existe(&c, &db)?;
+    let exe = heidi_exe(&c)?;
+    // raw_arg: ele só entende as aspas em volta do valor, e o args() as põe em volta do argumento inteiro
+    let args = format!("--description=\"Elefante (este PC)\" --nettype=0 --host=127.0.0.1 --user=root --port={} --databases=\"{db}\"", c.mysql_port);
+    if db.contains('"') {
+        return Err(format!("O HeidiSQL não abre direto um banco com aspas no nome ({db}). Use Abrir HeidiSQL e escolha o banco nele."));
+    }
+    Command::new(exe).raw_arg(args).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
 // ---- ver as consultas (ficam ligadas até o MariaDB reiniciar: o registro de todas pesa) ----
@@ -420,7 +905,17 @@ pub struct Consultas {
 fn ler_consultas(c: &Cfg) -> Result<Consultas, String> {
     let r = sql(c, c.mysql_port, "SELECT @@global.slow_query_log, @@global.general_log")?;
     let mut v = r.split_whitespace();
-    Ok(Consultas { lentas: v.next() == Some("1"), todas: v.next() == Some("1") })
+    // o raio-X usa o registro de lentas: enquanto ele grava, as lentas não estão indo para o log delas
+    Ok(Consultas { lentas: v.next() == Some("1") && !raiox_ligado(c)?, todas: v.next() == Some("1") })
+}
+
+fn mudar_consultas(c: &Cfg, tipo: &str, ligar: bool, logs: &Path) -> Result<(), String> {
+    let q = sql_consultas(tipo, ligar, logs)?;
+    // mudar o registro no meio pararia a gravação em silêncio, e o arquivo dela, com os valores das consultas, ficaria
+    if tipo == "lentas" && raiox_ligado(c)? {
+        return Err("O raio-X está gravando e usa este mesmo registro. Pare a gravação em Bancos de dados e tente de novo.".into());
+    }
+    sql(c, c.mysql_port, &q).map(|_| ())
 }
 
 #[tauri::command(async)]
@@ -435,7 +930,7 @@ pub fn db_consultas(st: State<App>, tipo: String, ligar: bool) -> Result<(), Str
     let c = cfg_banco(&st);
     let logs = st.home.join("logs");
     fs::create_dir_all(&logs).map_err(|e| e.to_string())?;
-    sql(&c, c.mysql_port, &sql_consultas(&tipo, ligar, &logs)?).map(|_| ())
+    mudar_consultas(&c, &tipo, ligar, &logs)
 }
 
 // ---- importar ----
@@ -520,10 +1015,12 @@ fn filtrar(mut r: impl BufRead, w: &mut impl Write, mut leu: impl FnMut(u64)) ->
 
 // Roda o mysql com o .sql passando pelo `filtrar`. A thread escreve enquanto o wait_with_output lê o stderr:
 // numa thread só, o stderr cheio travaria a escrita e as duas pontas ficariam esperando uma pela outra.
-fn importar(mysql: &Path, args: &[String], arquivo: fs::File, mut aviso: impl FnMut(u8) + Send + 'static) -> Result<(), String> {
+fn importar(c: &Cfg, db: &str, arquivo: fs::File, mut aviso: impl FnMut(u8) + Send + 'static) -> Result<(), String> {
+    let mysql = bin(c, "mysql.exe");
+    let usar = format!("USE `{}`;\n", db.replace('`', "``")); // pela entrada, como no `sql`: o nome pode ter acento
     let total = arquivo.metadata().map(|m| m.len()).unwrap_or(0).max(1);
-    let mut ch = Command::new(mysql)
-        .args(args)
+    let mut ch = Command::new(&mysql)
+        .args(conn(c.mysql_port))
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -533,6 +1030,7 @@ fn importar(mysql: &Path, args: &[String], arquivo: fs::File, mut aviso: impl Fn
     let mut entrada = BufWriter::new(ch.stdin.take().unwrap()); // é piped
     let escritor = thread::spawn(move || {
         let (mut lidos, mut ultimo) = (0u64, 0u8);
+        let _ = entrada.write_all(usar.as_bytes());
         filtrar(BufReader::new(arquivo), &mut entrada, |n| {
             lidos += n;
             let pct = (lidos * 100 / total).min(100) as u8;
@@ -559,9 +1057,7 @@ fn importar_novo(c: &Cfg, p: &Path, db: &str, aviso: impl FnMut(u8) + Send + 'st
     validar_novo(c, db)?;
     let arquivo = fs::File::open(p).map_err(|e| e.to_string())?; // antes do CREATE: falhar aqui não deixa banco vazio
     sql(c, c.mysql_port, &format!("CREATE DATABASE `{db}` CHARACTER SET utf8mb4"))?;
-    let mut a = conn(c.mysql_port);
-    a.push(db.to_string());
-    importar(&bin(c, "mysql.exe"), &a, arquivo, aviso).inspect_err(|_| {
+    importar(c, db, arquivo, aviso).inspect_err(|_| {
         // o banco foi criado agora há pouco (estava vazio): remove pra não deixar importação pela metade
         let _ = sql(c, c.mysql_port, &format!("DROP DATABASE `{db}`"));
     })
@@ -682,11 +1178,7 @@ pub fn db_import_legacy(st: State<App>, path: String) -> Result<String, String> 
                 continue;
             }
             let arq = dumps.join(format!("{i}-{}.sql", nome_arquivo(d)));
-            let mut a = conn(porta);
-            a.extend(["--single-transaction", "--routines", "--events", "--triggers", "--databases"].map(String::from));
-            a.push(d.clone());
-            a.push(format!("--result-file={}", arq.display()));
-            out(&bin(&c, "mysqldump.exe"), &a).map_err(|e| format!("Falha ao ler '{d}': {e}"))?;
+            dump_um(&Cfg { mysql_port: porta, ..c.clone() }, d, &arq).map_err(|e| format!("Falha ao ler '{d}': {e}"))?;
             let r = Command::new(bin(&c, "mysql.exe"))
                 .args(conn(c.mysql_port))
                 .stdin(Stdio::from(fs::File::open(&arq).map_err(|e| e.to_string())?))
@@ -739,7 +1231,9 @@ mod tests {
         assert!(!nome_ok("meu-api"));
         assert!(!nome_ok("a b"));
         assert!(!nome_ok(""));
-        assert_eq!(nome_arquivo("meu-teste"), "meu_teste");
+        assert_eq!(nome_arquivo("meu_api"), "meu_api");
+        let nomes = ["loja-nova", "loja_nova", "loja nova", "ação", "acao", "a/b", "a%2Fb", "a:b"].map(nome_arquivo);
+        assert_eq!(nomes, ["loja-nova", "loja_nova", "loja nova", "ação", "acao", "a%2Fb", "a%252Fb", "a%3Ab"], "um arquivo por banco");
     }
 
     // Backup do Elefante (mysqldump --databases, CRLF): só saem as linhas que trocam, criam ou apagam banco.
@@ -809,13 +1303,32 @@ mod tests {
         for n in ["auto-20260101-000000", "auto-20260102-000000", "auto-20260103-000000", "db-20250101-000000", "antes-de-apagar-loja-20250101-000000", "outra-coisa"] {
             fs::create_dir_all(p.join(n)).unwrap();
         }
-        limpar_automaticos(&p, 2);
+        limpar_automaticos(&p, 2, &[]);
         assert!(!p.join("auto-20260101-000000").exists(), "o mais antigo sai");
         for n in ["auto-20260102-000000", "auto-20260103-000000", "db-20250101-000000", "antes-de-apagar-loja-20250101-000000", "outra-coisa"] {
             assert!(p.join(n).exists(), "{n} fica");
         }
-        limpar_automaticos(&p, 5);
+        limpar_automaticos(&p, 5, &[]);
         assert!(p.join("auto-20260102-000000").exists(), "menos que o limite: nada sai");
+        let _ = fs::remove_dir_all(&p);
+    }
+
+    #[test]
+    fn limpeza_guarda_a_ultima_copia_de_um_banco_que_vem_falhando() {
+        let p = pasta_de_teste("ultima-copia");
+        let poe = |pasta: &str, arq: &str, banco: &str| {
+            fs::create_dir_all(p.join(pasta)).unwrap();
+            fs::write(p.join(pasta).join(arq), format!("-- MariaDB dump\n\nCREATE DATABASE `{banco}`;\n\nUSE `{banco}`;\n")).unwrap();
+        };
+        for (d, com_ela) in [("auto-20260101-000000", true), ("auto-20260102-000000", true), ("auto-20260103-000000", false), ("auto-20260104-000000", false)] {
+            poe(d, "blog.sql", "blog");
+            if com_ela {
+                poe(d, "loja_nova.sql", "loja-nova"); // nome de arquivo dos backups antigos
+            }
+        }
+        limpar_automaticos(&p, 1, &["blog".to_string(), "loja-nova".into(), "nunca_salvo".into()]);
+        let ficou: Vec<String> = automaticos(&p).iter().map(|f| f.file_name().unwrap().to_string_lossy().to_string()).collect();
+        assert_eq!(ficou, ["auto-20260102-000000", "auto-20260104-000000"]);
         let _ = fs::remove_dir_all(&p);
     }
 
@@ -845,6 +1358,49 @@ mod tests {
         assert!(l[1].arquivos[0].caminho.ends_with("auto-20261108-140230\\loja.sql"));
         assert!(ler_backups(&p.join("nao-existe")).is_empty());
         let _ = fs::remove_dir_all(&p);
+    }
+
+    #[test]
+    fn tabela_lida_do_show_create() {
+        let t = ler_tabela(&sem_escape(r"CREATE TABLE `t` (\n  `id` int(11) NOT NULL AUTO_INCREMENT,\n  `a``b` varchar(10) DEFAULT 'x,\\'y' COMMENT 'KEY `z`',\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `u` (`a``b`),\n  KEY `k` (`id`,`a``b`),\n  CONSTRAINT `fk` FOREIGN KEY (`id`) REFERENCES `p` (`id`) ON DELETE CASCADE,\n  CONSTRAINT `ck` CHECK (`id` > 0)\n) ENGINE=InnoDB AUTO_INCREMENT=57 DEFAULT CHARSET=latin1"));
+        assert_eq!(t.colunas.iter().map(|c| c.0.as_str()).collect::<Vec<_>>(), ["`id`", "`a``b`"]);
+        assert_eq!(t.colunas[1].1, r"varchar(10) DEFAULT 'x,\'y' COMMENT 'KEY `z`'");
+        assert_eq!(t.chaves.keys().map(String::as_str).collect::<Vec<_>>(), ["CONSTRAINT `ck`", "FOREIGN KEY `fk`", "KEY `k`", "KEY `u`", "PRIMARY KEY"]);
+        assert_eq!(t.opcoes, "ENGINE=InnoDB DEFAULT CHARSET=latin1", "o contador não é estrutura");
+        assert!(t.criar.ends_with("\n) ENGINE=InnoDB DEFAULT CHARSET=latin1") && !t.criar.contains("AUTO_INCREMENT="));
+    }
+
+    #[test]
+    fn consulta_igual_com_outro_valor_e_o_mesmo_grupo() {
+        for (q, s) in [
+            ("select * from `veiculo2` where id = 10 limit 1;", "select * from `veiculo2` where id = ? limit ?"),
+            ("select *\n  from t1 where nome = 'O''Brien \\' x' and v = -3.5", "select * from t1 where nome = ? and v = ?"),
+            ("select * from t where id in (1, 2,3 , 4)", "select * from t where id in (?)"),
+            ("insert into t (a,b) values (1,'x'), (2,\"y\")", "insert into t (a,b) values (?)"),
+            ("select /* id 7 */ a from t where h = 0xFF", "select a from t where h = ?"),
+        ] {
+            assert_eq!(sem_valores(q), s);
+        }
+        assert!(sem_valores("select 'sem fim").ends_with('?') && sem_valores("select `sem fim").ends_with("fim"));
+    }
+
+    #[test]
+    fn raiox_agrupa_por_consulta_e_por_pagina() {
+        let item = |con: u32, seg: &str, lidas: u32, q: &str| format!("# User@Host: root[root] @  [127.0.0.1]\n# Thread_id: {con}  Schema: loja  QC_hit: No\n# Query_time: {seg}  Lock_time: 0.000010  Rows_sent: 1  Rows_examined: {lidas}\n# Rows_affected: 0  Bytes_sent: 60\nuse loja;\nSET timestamp=1798000000;\n{q};\n");
+        let mut log = String::from("mysqld, Version: 10.6 started with:\nTCP Port: 3306\nTime\t\t    Id Command\tArgument\n# Time: 261223 14:00:00\n");
+        for i in 0..6 {
+            log += &item(7, "0.001000", 1, &format!("select * from cliente\nwhere id = {i}"));
+        }
+        log += &item(8, "0.002000", 1, "select * from cliente where id = 9");
+        log += &item(8, "0.500000", 90000, "select * from pedido where obs = 'a'");
+        log += &item(8, "0.100000", 0, "SET NAMES utf8mb4");
+        log += &item(9, "0.100000", 0, "SELECT @@global.x");
+        log += "# User@Host: root[root] @  [127.0.0.1]\n# Thread_id: 8  Schema: loja  QC_hit: No\n# Query_time: 0.1  Lock_time: 0  Rows_sent: 0  Rows_examined: 0\n# administrator command: Quit;\n";
+        let r = analisar(log.as_bytes());
+        assert_eq!((r.total, r.paginas, r.consultas.len(), r.ms.round()), (8, 2, 2, 508.0), "{:?}", r.consultas);
+        let (p, c) = (&r.consultas[0], &r.consultas[1]);
+        assert_eq!((p.sql.as_str(), p.lidas, p.devolvidas), ("select * from pedido where obs = ?", 90000, 1));
+        assert_eq!((c.vezes, c.na_pagina, c.pior_ms), (7, 6, 2.0));
     }
 
     // MariaDB de verdade num servidor descartável (pasta de dados nova no %TEMP%, porta livre), com o MariaDB do
@@ -921,7 +1477,11 @@ mod tests {
         let c = Cfg { mysql_port: porta, backups: fwd(&h.join("backups")), ..Cfg::default() };
         save_cfg(&h, &c).unwrap();
         let a = App::new(h.clone());
+        let raiox = h.join("logs").join(RAIO_X);
+        fs::create_dir_all(h.join("logs")).unwrap();
+        fs::write(&raiox, "sobrou de uma queda").unwrap();
         do_start(&a, "mysql").unwrap();
+        assert!(!raiox.exists());
         conferir_pasta(&c, &h);
         sql(&c, porta, "CREATE DATABASE do_elefante; CREATE DATABASE loja").unwrap();
         sql(&outro.c, outro.c.mysql_port, "CREATE DATABASE de_outro; CREATE DATABASE loja").unwrap();
@@ -934,7 +1494,10 @@ mod tests {
         let salvos: Vec<String> = ler_backups(&h.join("backups")).into_iter().flat_map(|b| b.arquivos).map(|x| x.banco).collect();
         assert_eq!(salvos, ["do_elefante", "loja"]);
 
+        raiox_ligar(&c, &h.join("logs")).unwrap();
+        assert!(raiox.exists());
         do_stop(&a, "mysql");
+        assert!(!raiox.exists(), "parado no meio da gravação: o arquivo tem os valores das consultas");
         let log = fs::read_to_string(h.join("logs/mysql.out")).unwrap();
         assert!(log.contains("Shutdown complete"), "encerrado à força:\n{log}");
         let c = cfg_banco(&a);
@@ -945,6 +1508,129 @@ mod tests {
         assert!(r.unwrap_err().contains("outro MariaDB"));
         assert!(no_backup.unwrap_err().contains("outro MariaDB"));
         let _ = fs::remove_dir_all(&h);
+    }
+
+    // O SQL gerado roda e deixa os dois iguais; o que só existe no alvo fica comentado.
+    #[test]
+    #[ignore = "sobe um MariaDB descartável: rode `cargo test bancos_real -- --ignored`"]
+    fn bancos_real_compara_volta_e_tira_raiox() {
+        let d = descartavel("comparar");
+        let c = &d.c;
+        let q = |s: &str| sql(c, c.mysql_port, s).unwrap();
+        q("CREATE DATABASE novo; USE novo; CREATE TABLE pai (id INT PRIMARY KEY, uf CHAR(2)) COMMENT 'dos; dados';\
+           CREATE TABLE a_filho (id INT NOT NULL AUTO_INCREMENT, pai_id INT, nome VARCHAR(80) NOT NULL DEFAULT 'it''s', extra TEXT, PRIMARY KEY (id), KEY k (nome,pai_id), CONSTRAINT fk FOREIGN KEY (pai_id) REFERENCES pai (id) ON DELETE CASCADE);\
+           CREATE TABLE `só nova` (x INT); CREATE VIEW v AS SELECT id FROM pai; INSERT INTO pai VALUES (1,'SC'); INSERT INTO a_filho (pai_id) VALUES (1),(1)");
+        q("CREATE DATABASE velho CHARACTER SET latin1; USE velho; CREATE TABLE pai (id INT PRIMARY KEY, uf CHAR(2), sobra INT);\
+           CREATE TABLE a_filho (id INT NOT NULL, nome VARCHAR(20), pai_id INT, KEY k (nome), KEY fk (pai_id), CONSTRAINT fk FOREIGN KEY (pai_id) REFERENCES pai (id));\
+           CREATE TABLE so_velha (x INT); INSERT INTO pai VALUES (1,'RS',5); INSERT INTO a_filho VALUES (7,'ana',1)");
+        q("CREATE DATABASE vazio");
+        let dif = |m: &str, a: &str| diferenca(&estrutura(c, m).unwrap(), &estrutura(c, a).unwrap());
+        for alvo in ["velho", "vazio"] {
+            let v = dif("novo", alvo);
+            sql(c, c.mysql_port, &format!("USE {alvo}; SET FOREIGN_KEY_CHECKS=0; {}", v.join("\n"))).unwrap_or_else(|e| panic!("{e}\n{}", v.join("\n")));
+            let resta = dif("novo", alvo);
+            assert!(resta.iter().all(|s| s.starts_with("--")), "{alvo}: {resta:#?}");
+            assert_eq!(resta.len(), if alvo == "velho" { 2 } else { 0 }, "{resta:#?}");
+        }
+        assert!(dif("novo", "novo").is_empty());
+        assert_eq!(q("SELECT nome, pai_id FROM velho.a_filho").trim(), "ana\t1", "os dados do alvo ficam");
+        assert_eq!(q("SELECT sobra FROM velho.pai").trim(), "5", "a coluna que sobrou não foi apagada");
+
+        // voltar: o banco fica como no backup, com o charset dele, e o de antes fica salvo
+        let ponto = d.tmp.join("velho.sql");
+        dump_um(c, "velho", &ponto).unwrap();
+        q("DROP TABLE velho.a_filho; UPDATE velho.pai SET uf='PR'; CREATE TABLE velho.depois (x INT)");
+        let daqui = servidor(c).unwrap();
+        assert!(voltar(c, "outro", "velho", &ponto, |_| {}).unwrap_err().contains("outro MariaDB"));
+        let salvo = voltar(c, &daqui, "velho", &ponto, |_| {}).unwrap();
+        assert_eq!(q("SELECT uf FROM velho.pai").trim(), "RS");
+        assert_eq!(q("SHOW TABLES FROM velho LIKE 'depois'").trim(), "");
+        assert!(q("SHOW CREATE DATABASE velho").contains("latin1"));
+        assert!(fs::read_to_string(salvo.join("velho.sql")).unwrap().contains("depois"));
+        assert_eq!(ler_backups(Path::new(&c.backups))[0].tipo, "antes-de-voltar");
+        let ruim = d.tmp.join("ruim.sql");
+        fs::write(&ruim, "CREATE TABLE x (id INT);\nISTO NAO E SQL;\n").unwrap();
+        thread::sleep(Duration::from_millis(1100)); // a pasta do backup leva a hora com segundos
+        assert!(voltar(c, &daqui, "velho", &ruim, |_| {}).unwrap_err().contains("ficou como estava"));
+        assert_eq!(q("SELECT uf FROM velho.pai").trim(), "RS", "backup ruim: volta o que estava");
+
+        // raio-X: conta as repetidas da mesma conexão e devolve a configuração de antes
+        let logs = d.tmp.join("logs");
+        fs::create_dir_all(&logs).unwrap();
+        q(&sql_consultas("lentas", true, &logs).unwrap());
+        let antes = q("SELECT @@global.slow_query_log, @@global.slow_query_log_file, @@global.long_query_time, @@global.log_slow_filter");
+        assert!(!raiox_ligado(c).unwrap());
+        raiox_ligar(c, &logs).unwrap();
+        assert!(raiox_ligado(c).unwrap());
+        for ligar in [true, false] {
+            assert!(mudar_consultas(c, "lentas", ligar, &logs).unwrap_err().contains("raio-X"));
+        }
+        mudar_consultas(c, "todas", false, &logs).unwrap();
+        assert!(raiox_ligado(c).unwrap() && !ler_consultas(c).unwrap().lentas, "segue gravando, e a tela de Logs não o mostra como o registro de lentas");
+        q(&(1..=6).map(|i| format!("SELECT uf FROM novo.pai WHERE id={i};")).collect::<String>());
+        q("PREPARE s FROM 'SELECT nome FROM novo.a_filho WHERE nome=?'; SET @n='x'; EXECUTE s USING @n");
+        let r = raiox_parar(c, &logs).unwrap();
+        let acha = |t: &str| r.consultas.iter().find(|g| g.sql == t).unwrap_or_else(|| panic!("{t}: {:#?}", r.consultas)).clone();
+        assert_eq!(acha("SELECT uf FROM novo.pai WHERE id=?").na_pagina, 6);
+        assert_eq!(acha("SELECT nome FROM novo.a_filho WHERE nome=?").vezes, 1);
+        assert_eq!(q("SELECT @@global.slow_query_log, @@global.slow_query_log_file, @@global.long_query_time, @@global.log_slow_filter"), antes);
+        assert!(!logs.join(RAIO_X).exists(), "o arquivo tem os valores das consultas: não fica");
+    }
+
+    // Nomes que o backup confundia ou não lia: cada banco tem o seu arquivo e volta com os dados dele.
+    #[test]
+    #[ignore = "sobe um MariaDB descartável: rode `cargo test bancos_real -- --ignored`"]
+    fn bancos_real_nome_com_simbolo_e_acento() {
+        let mut d = descartavel("nomes");
+        d.c.backups = fwd(&d.tmp.join("cópias do José"));
+        let c = &d.c;
+        let q = |s: &str| sql(c, c.mysql_port, s).unwrap();
+        // sem o ł no charset do Windows, łoja viraria loja
+        let nomes = ["loja-nova", "loja_nova", "loja", "łoja", "ação", "čaj à parte"];
+        for n in nomes {
+            q(&format!("CREATE DATABASE `{n}`; CREATE TABLE `{n}`.t (nome VARCHAR(40)) CHARACTER SET utf8mb4; INSERT INTO `{n}`.t VALUES ('{n}')"));
+        }
+        let dono = |n: &str| q(&format!("SELECT nome FROM `{n}`.t")).trim().to_string();
+
+        backup_automatico(c).unwrap();
+        let salvos = ler_backups(Path::new(&c.backups)).remove(0).arquivos;
+        let mut bancos: Vec<&str> = salvos.iter().map(|a| a.banco.as_str()).collect();
+        let mut todos = nomes.to_vec();
+        bancos.sort();
+        todos.sort();
+        assert_eq!(bancos, todos);
+        let daqui = servidor(c).unwrap();
+        for n in nomes {
+            q(&format!("UPDATE `{n}`.t SET nome='depois'"));
+            let arq = &salvos.iter().find(|a| a.banco == n).unwrap().caminho;
+            voltar(c, &daqui, n, Path::new(arq), |_| {}).unwrap();
+            assert_eq!(dono(n), n);
+        }
+        apagar_com_backup(c, &daqui, "ação").unwrap();
+        assert!(!user_dbs(c, c.mysql_port).unwrap().contains(&"ação".to_string()));
+        assert_eq!(dono("loja-nova"), "loja-nova", "os outros ficam");
+    }
+
+    // Uma vez só: o SQL da comparação passa também as colunas de texto para o charset do modelo, com os dados.
+    #[test]
+    #[ignore = "sobe um MariaDB descartável: rode `cargo test bancos_real -- --ignored`"]
+    fn bancos_real_compara_charset_das_colunas() {
+        let d = descartavel("charset");
+        let c = &d.c;
+        let q = |s: &str| sql(c, c.mysql_port, s).unwrap();
+        for (db, ch) in [("novo", "utf8mb4"), ("velho", "latin1")] {
+            q(&format!("CREATE DATABASE {db} CHARACTER SET {ch}; USE {db}; CREATE TABLE pai (sigla VARCHAR(5) PRIMARY KEY);\
+               CREATE TABLE t (id INT, nome VARCHAR(20) NOT NULL DEFAULT 'x', obs TEXT, tipo ENUM('a','b'), fixo VARCHAR(5) CHARACTER SET ascii, pai VARCHAR(5), KEY k (nome), CONSTRAINT fk FOREIGN KEY (pai) REFERENCES pai (sigla));\
+               INSERT INTO pai VALUES ('çá'); INSERT INTO t VALUES (1,'ação','é','b','z','çá')"));
+        }
+        let dif = || diferenca(&estrutura(c, "novo").unwrap(), &estrutura(c, "velho").unwrap());
+        let v = dif().join("\n");
+        q(&format!("USE velho; SET FOREIGN_KEY_CHECKS=0; {v}"));
+        assert!(dif().is_empty(), "sobrou: {:#?}", dif());
+        assert!(!v.contains("`fixo`") && !v.contains("`id`"), "só as que seguem a tabela: {v}");
+        assert_eq!(q("SELECT DISTINCT CHARACTER_SET_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='velho' AND COLUMN_NAME IN ('nome','obs','tipo','sigla','pai')").trim(), "utf8mb4");
+        assert_eq!(q("SELECT nome, obs, tipo, fixo, pai FROM velho.t").trim(), "ação\té\tb\tz\tçá");
+        assert!(q("SHOW CREATE TABLE velho.t").contains("CONSTRAINT `fk` FOREIGN KEY"), "a chave estrangeira voltou");
     }
 
     // Copiar, apagar com backup, restaurar sem o original, backup automático e registro de consultas.

@@ -200,6 +200,10 @@ AcceptFilter http none
 AcceptFilter https none
 EnableSendfile Off
 EnableMMAP Off
+# o padrão de 60 s cortaria com 504 o PHP parado num breakpoint do Xdebug (o Nginx espera o mesmo tempo)
+<IfModule proxy_module>
+  ProxyTimeout 300
+</IfModule>
 PidFile "{dir}/httpd.pid"
 # endereço com parte começando por ponto (.env, .git/config) nunca é servido; o .well-known (ACME, apps) fica
 <LocationMatch "/\.(?!well-known)">
