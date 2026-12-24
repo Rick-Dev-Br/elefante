@@ -199,7 +199,7 @@
 
   /* ---------- aviso e toasts ---------- */
   .banner { display:flex; gap:12px; align-items:center; margin-bottom:18px; padding:12px 16px; border-radius:12px; background:var(--warn-tint); border:1px solid var(--warn); color:var(--text) }
-  .banner .grow b { display:inline } .banner .ic { color:var(--warn) } .banner a { color:var(--warn); font-weight:600; cursor:pointer }
+  .banner .grow b { display:inline } .banner .ic { color:var(--warn) } .banner a { color:var(--warn); font-weight:600; text-decoration:none }
   #toasts { position:fixed; right:18px; bottom:18px; display:flex; flex-direction:column; gap:10px; z-index:20; width:min(380px, calc(100vw - 36px)) }
   .toast { display:flex; align-items:flex-start; gap:12px; padding:12px 12px 12px 14px; border-radius:12px; background:var(--surface-3); border:1px solid var(--border-strong); box-shadow:var(--shadow); animation:toast-in var(--duration-default) var(--ease-out); transform-origin:bottom right }
   .toast.out { animation:toast-in var(--duration-default) var(--ease-out) reverse forwards }
@@ -288,7 +288,7 @@
       <button class="nav" data-go="ajustes"><svg class="ic"><use href="#i-sliders"/></svg><span>Ajustes</span><i class="dot" id="aj_dot" title="Alterações não salvas" hidden></i></button>
     </nav>
     <div class="rail-foot">
-      <button class="nav" id="theme" aria-label="Alternar tema claro e escuro"><svg class="ic" id="theme-ic"><use href="#i-sun"/></svg><span id="theme-tx">Tema claro</span></button>
+      <button class="nav" id="theme" title="Alternar tema claro e escuro"><svg class="ic" id="theme-ic"><use href="#i-sun"/></svg><span id="theme-tx">Tema claro</span></button>
       <div class="sign">Criado por <b>Rick-Dev-Br</b><br>© 2026</div>
     </div>
   </aside>
@@ -302,15 +302,15 @@
 
     <div class="banner" id="vc" hidden>
       <svg class="ic"><use href="#i-alert"/></svg>
-      <div>Falta o <b>Visual C++ Redistributable 2015-2022 (x64)</b>, que o Apache, o PHP e o MariaDB precisam. <a data-url="https://aka.ms/vs/17/release/vc_redist.x64.exe">Baixar da Microsoft</a>, instalar e reabrir o Elefante.</div>
+      <div>Falta o <b>Visual C++ Redistributable 2015-2022 (x64)</b>, que o Apache, o PHP e o MariaDB precisam. <a href="#" data-url="https://aka.ms/vs/17/release/vc_redist.x64.exe">Baixar da Microsoft</a>, instalar e reabrir o Elefante.</div>
     </div>
     <div class="banner" id="vc2012" hidden>
       <svg class="ic"><use href="#i-alert"/></svg>
-      <div>O PHP ou o Apache em uso precisa do <b>Visual C++ Redistributable 2012 (x64)</b>, que o 2015-2022 não substitui. <a data-url="https://www.microsoft.com/download/details.aspx?id=30679">Baixar da Microsoft</a> (o vcredist_x64.exe), instalar e ligar o serviço de novo.</div>
+      <div>O PHP ou o Apache em uso precisa do <b>Visual C++ Redistributable 2012 (x64)</b>, que o 2015-2022 não substitui. <a href="#" data-url="https://www.microsoft.com/download/details.aspx?id=30679">Baixar da Microsoft</a> (o vcredist_x64.exe), instalar e ligar o serviço de novo.</div>
     </div>
     <div class="banner" id="cfg_ruim" hidden>
       <svg class="ic"><use href="#i-alert"/></svg>
-      <div>O arquivo de configuração ficou ilegível, e o Elefante está usando os valores padrão. Uma cópia dele está em <b>config.json.bak</b>, na pasta de dados. <a id="cfg_ruim_bt">Confira os Ajustes</a> e clique em Salvar.</div>
+      <div>O arquivo de configuração ficou ilegível, e o Elefante está usando os valores padrão. Uma cópia dele está em <b>config.json.bak</b>, na pasta de dados. <a href="#" id="cfg_ruim_bt">Confira os Ajustes</a> e clique em Salvar.</div>
     </div>
     <div class="banner" id="bloqueio" role="status" hidden>
       <svg class="ic"><use href="#i-shield"/></svg>
@@ -662,7 +662,10 @@ function go(v) {
   entra.style.animation = 'none'; void entra.offsetWidth; entra.style.animation = '';
   if (v === 'sites') { renderSites(true); loadSitesInfo(); } if (v === 'bancos') loadDbs(); if (v === 'processos') loadProcs(); if (v === 'logs') abrirLogs().catch(fail); if (v === 'firewall') loadFw().catch(fail); if (v === 'ajustes') { loadPrefs().catch(fail); loadComps().catch(fail); } if (v === 'php') { loadPhp().catch(fail); loadPhpPainel().catch(fail); } if (v === 'painel') loadPhpPainel().catch(fail);
 }
-$$('.nav[data-go]').forEach((b) => b.addEventListener('click', () => go(b.dataset.go)));
+$$('.nav[data-go]').forEach((b) => {
+  b.title = TITULOS[b.dataset.go]; // na janela estreita sobra só o ícone
+  b.addEventListener('click', () => go(b.dataset.go));
+});
 
 /* ---------- tema ---------- */
 function setTheme(t, salvar = true) {
@@ -768,6 +771,7 @@ const reiniciarLigados = () => acao($('all'), async () => {
 
 document.addEventListener('click', async (ev) => {
   const t = ev.target.closest('button, a'); if (!t) return;
+  if (t.matches('a')) ev.preventDefault(); // o href="#" só serve para o link receber o Tab e o Enter
   try {
     if (t.matches('[data-xdebug]')) {
       const ligado = t.getAttribute('aria-checked') === 'true';
@@ -837,7 +841,7 @@ document.addEventListener('click', async (ev) => {
     else if (t.dataset.act === 'log') { logAtual = 'site:' + t.dataset.name; logAnterior = false; go('logs'); }
     else if (t.dataset.act === 'preparar') { await acao(t, () => invoke('project_preparar', { name: t.dataset.name }), { aviso: 'Preparando… pode levar alguns minutos.' }); loadSitesInfo(); }
     else if (t.dataset.act) await acao(t, () => invoke('site_open', { name: t.dataset.name, what: t.dataset.act }));
-    else if (t.dataset.url) { ev.preventDefault(); await invoke('open_url', { url: t.dataset.url }); }
+    else if (t.dataset.url) await invoke('open_url', { url: t.dataset.url });
   } catch (e) { fail(e); }
 });
 
@@ -892,7 +896,7 @@ function renderSites(forcar) {
   const l = cur.sites.filter((s) => !q || s.name.toLowerCase().includes(q) || s.root.toLowerCase().includes(q));
   const sh = cur.compartilhado;
   $('share_bn').hidden = !sh;
-  if (sh) $('share_tx').innerHTML = `<b>${esc(sh[0])}</b> está na internet em <a data-url="${esc(sh[1])}">${esc(sh[1])}</a>. Qualquer pessoa com o link abre. <a id="share_copiar">Copiar link</a> · <a id="share_parar">Desligar</a>`;
+  if (sh) $('share_tx').innerHTML = `<b>${esc(sh[0])}</b> está na internet em <a href="#" data-url="${esc(sh[1])}">${esc(sh[1])}</a>. Qualquer pessoa com o link abre. <a href="#" id="share_copiar">Copiar link</a> · <a href="#" id="share_parar">Desligar</a>`;
   // PHP do site: em projeto PHP, ou quando já tem um escolhido; mostra a versão que roda o site
   const botaoPhp = (x) => {
     if (!x.php && !/^(Laravel|WordPress|Symfony|PHP)/.test((sitesInfo[x.name] || {}).tipo || '')) return '';
@@ -1431,7 +1435,7 @@ invoke('vcredist_ok').then((ok) => { $('vc').hidden = ok; }).catch(() => {});
 // versão nova do Elefante (confere uma vez, ao abrir): o clique baixa, para os serviços, instala e abre a versão nova
 invoke('atualizacao_ver').then((a) => {
   if (!a) return;
-  $('atualizacao_tx').innerHTML = `Saiu o <b>Elefante ${esc(a.versao)}</b>. <a id="atualizacao_bt">Instalar agora</a>. Depois de baixar, os serviços param, o Elefante fecha, instala e abre de novo.`;
+  $('atualizacao_tx').innerHTML = `Saiu o <b>Elefante ${esc(a.versao)}</b>. <a href="#" id="atualizacao_bt">Instalar agora</a>. Depois de baixar, os serviços param, o Elefante fecha, instala e abre de novo.`;
   $('atualizacao').hidden = false;
   $('atualizacao_bt').onclick = async () => {
     const b = $('atualizacao_bt'); if (b.dataset.busy) return;
@@ -1455,9 +1459,9 @@ function checarAtualizacoes() {
     atualLista = l; if (document.body.dataset.view === 'ajustes') loadComps().catch(fail);
     $('atualizacoes').hidden = !l.length || atualEscondido; if (!l.length) return;
     // várias de uma vez: uma linha só, com o aviso de cada uma no passar do mouse
-    if (l.length > 1) { $('atualizacoes_tx').innerHTML = '<b>Versões novas.</b> Clique para atualizar: ' + l.map((a) => `<a data-atualizar="${esc(a.qual)}" title="${esc(`Você usa a ${a.de}. ${a.instalada ? 'A nova já está na bin. ' : ''}${a.aviso}`)}">${esc(a.nome)} ${esc(a.para)}</a>`).join(' · '); return; }
+    if (l.length > 1) { $('atualizacoes_tx').innerHTML = '<b>Versões novas.</b> Clique para atualizar: ' + l.map((a) => `<a href="#" data-atualizar="${esc(a.qual)}" title="${esc(`Você usa a ${a.de}. ${a.instalada ? 'A nova já está na bin. ' : ''}${a.aviso}`)}">${esc(a.nome)} ${esc(a.para)}</a>`).join(' · '); return; }
     $('atualizacoes_tx').innerHTML = l.map((a) => `<div>${a.instalada ? `O <b>${esc(a.nome)} ${esc(a.para)}</b> já está na bin` : `Saiu o <b>${esc(a.nome)} ${esc(a.para)}</b>`}, e você usa o ${esc(a.de)}. ` +
-      `<a data-atualizar="${esc(a.qual)}">${a.instalada ? 'Usar agora' : 'Atualizar agora'}</a>. ${esc(a.aviso)}</div>`).join('');
+      `<a href="#" data-atualizar="${esc(a.qual)}">${a.instalada ? 'Usar agora' : 'Atualizar agora'}</a>. ${esc(a.aviso)}</div>`).join('');
   }).catch(() => { if (pedido === atualPedido) $('atualizacoes').hidden = true; });
 }
 let patchPedido = 0; // número da última conferência (troca rápida: vale a última)
@@ -1467,8 +1471,8 @@ function checarPatchPhp() {
     if (pedido !== patchPedido) return;
     $('php_patch').hidden = !p; if (!p) return;
     $('php_patch_tx').innerHTML = p.instalada
-      ? `O <b>PHP ${esc(p.versao)}</b> já está instalado, com correções para a versão que você usa. <a id="php_patch_bt">Usar agora</a>.`
-      : `Saiu o <b>PHP ${esc(p.versao)}</b>, com correções para a versão que você usa. <a id="php_patch_bt">Atualizar agora</a>. O php.ini e as extensões vão junto.`;
+      ? `O <b>PHP ${esc(p.versao)}</b> já está instalado, com correções para a versão que você usa. <a href="#" id="php_patch_bt">Usar agora</a>.`
+      : `Saiu o <b>PHP ${esc(p.versao)}</b>, com correções para a versão que você usa. <a href="#" id="php_patch_bt">Atualizar agora</a>. O php.ini e as extensões vão junto.`;
     $('php_patch_bt').onclick = atualizarPatchPhp;
   }).catch(() => { if (pedido === patchPedido) $('php_patch').hidden = true; }); // sem internet: some o aviso, que era do PHP anterior
 }
