@@ -164,6 +164,18 @@ Na primeira execução é criado um `config.json` na pasta de dados do app (`%AP
 
 Também dá pra mudar tudo isso pela tela de preferências. Bancos, certificados e logs também ficam nessa pasta. Os backups ficam fora dela de propósito: ao desinstalar, a opção de apagar os dados do app remove essa pasta inteira.
 
+### Sua configuração do Apache, do Nginx e do MariaDB
+
+O `httpd.conf` e o `nginx.conf` são refeitos a cada início. O que é seu vai nestes arquivos da pasta de dados do app, que o Elefante lê e nunca altera:
+
+| Arquivo | Vale para |
+|---|---|
+| `apache/extra/*.conf` e `nginx/extra/*.conf` | o servidor todo |
+| `apache/extra/sites/<pasta>.conf` e `nginx/extra/sites/<pasta>.conf` | só o site daquela pasta da `www` |
+| `mysql/my.ini` | o MariaDB (a porta, a pasta de dados, o charset e o `max_allowed_packet` seguem os do Elefante) |
+
+Na bandeja, **Minha configuração** (em Apache, Nginx e MariaDB) cria o arquivo e abre no Bloco de Notas. Depois de salvar, use **Recarregar sites**, ou pare e inicie o MariaDB. Se houver erro no arquivo do Apache ou do Nginx, o servidor ligado segue como estava e a mensagem mostra a linha.
+
 ## 🛡️ Bloqueio de rede (Firewall)
 
 A tela **Bloqueio de rede** (ou bandeja → Ferramentas) tem dois jeitos.

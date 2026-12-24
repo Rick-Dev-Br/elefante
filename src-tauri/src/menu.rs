@@ -109,6 +109,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             it(app, "reload", "Recarregar sites (reinicia)", on)?,
             sep(app)?,
             it(app, &format!("open:{id}-conf"), &format!("Abrir {conf} (gerado)"), true)?,
+            it(app, &format!("open:{id}-extra"), "Minha configuração", true)?,
             it(app, &format!("open:log-{id}-error"), "Log de erros", true)?,
             it(app, &format!("open:log-{id}-access"), "Log de acessos", true)?,
             sep(app)?,
@@ -134,6 +135,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         it(app, "svc:mysql", liga(my), true)?,
         it(app, "db", "Banco de dados (HeidiSQL)", true)?,
         sep(app)?,
+        it(app, "open:mysql-extra", "Minha configuração (my.ini)", true)?,
         it(app, "open:log-mysql", "Log", true)?,
         it(app, "folder:mysql-data", "Pasta de dados", true)?,
     ])?;
@@ -295,6 +297,13 @@ fn agir(app: &AppHandle, id: &str) -> Result<(), String> {
         "open:config" => notepad(&st.home.join("config.json"))?,
         "open:apache-conf" => notepad(&st.home.join("apache/httpd.conf"))?,
         "open:nginx-conf" => notepad(&st.home.join("nginx/nginx.conf"))?,
+        "open:apache-extra" | "open:nginx-extra" => {
+            let (web, modelo) = if id == "open:apache-extra" { ("apache", CONF_APACHE) } else { ("nginx", CONF_NGINX) };
+            let extra = st.home.join(web).join("extra");
+            fs::create_dir_all(extra.join("sites")).map_err(|e| e.to_string())?;
+            notepad(&conf_do_usuario(&extra.join("geral.conf"), modelo)?)?
+        }
+        "open:mysql-extra" => notepad(&conf_do_usuario(&st.home.join("mysql/my.ini"), CONF_MYSQL)?)?,
         "open:log-apache-error" | "open:log-apache-access" | "open:log-nginx-error" | "open:log-nginx-access" => notepad(&logs.join(format!("{}.log", &id[9..])))?,
         "open:log-mysql" => notepad(&logs.join("mysql.out"))?,
         "open:log-postgres" => notepad(&logs.join("postgres.out"))?,
@@ -427,4 +436,38 @@ pub fn watch(app: AppHandle) {
             }
         }
     });
+}
+
+const CONF_APACHE: &str = "\
+# Suas regras do Apache, para todos os sites. O Elefante lê este arquivo e nunca o altera.
+# Só para um site: crie sites/<nome da pasta>.conf ao lado deste arquivo.
+# Depois de salvar: menu Apache > Recarregar sites.
+#
+# Exemplo:
+# Timeout 600
+";
+const CONF_NGINX: &str = "\
+# Suas regras do Nginx, para todos os sites. O Elefante lê este arquivo e nunca o altera.
+# Só para um site: crie sites/<nome da pasta>.conf ao lado deste arquivo.
+# O Nginx recusa o que o Elefante já define (client_max_body_size, location /...). Veja em nginx.conf.
+# Depois de salvar: menu Nginx > Recarregar sites.
+#
+# Exemplo:
+# gzip on;
+";
+const CONF_MYSQL: &str = "\
+# Suas opções do MariaDB. O Elefante lê este arquivo e nunca o altera.
+# A porta, a pasta de dados, o charset e o max_allowed_packet seguem os do Elefante.
+# Depois de salvar: pare e inicie o MariaDB.
+[mysqld]
+# innodb_buffer_pool_size=1G
+";
+
+// Na primeira vez, cria o arquivo com a explicação. Depois, só devolve o caminho.
+fn conf_do_usuario(f: &Path, modelo: &str) -> Result<PathBuf, String> {
+    if !f.exists() {
+        fs::create_dir_all(f.parent().unwrap_or(f)).map_err(|e| e.to_string())?;
+        fs::write(f, modelo).map_err(|e| e.to_string())?;
+    }
+    Ok(f.to_path_buf())
 }

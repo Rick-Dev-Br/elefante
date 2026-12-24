@@ -144,6 +144,12 @@ fn corpo_proxy(porta: u16) -> String {
     )
 }
 
+pub fn comando(c: &Cfg, conf: &Path) -> Command {
+    let mut cmd = Command::new(Path::new(&c.bin).join("apache").join(&c.apache).join("bin/httpd.exe"));
+    cmd.arg("-f").arg(conf).env(SMTP_DO_SENDMAIL, smtp_mailpit(c)).env("PATH", path_do_apache(c));
+    cmd
+}
+
 pub fn write_apache(home: &Path, c: &Cfg) -> Result<PathBuf, String> {
     let root = Path::new(&c.bin).join("apache").join(&c.apache);
     let php = Path::new(&c.bin).join("php").join(&c.php);
@@ -217,7 +223,8 @@ PidFile "{dir}/httpd.pid"
   Require all denied
 </LocationMatch>
 Include "{dir}/sites/*.conf"
-"#,
+{do_usuario}"#,
+        do_usuario = include_geral(&dir, "Include \"{}/*.conf\"\n"),
         php_conf = conf_php(&root, &php),
         root = fwd(&root),
         ip = c.ip("apache"),
@@ -249,7 +256,8 @@ Include "{dir}/sites/*.conf"
     let extras = php_extras(c);
     for s in &sites {
         let php = porta_php_do_site(c, &extras, PHP_CGI_SITES_APACHE, s).map(fcgi).unwrap_or_default();
-        fs::write(sites_dir.join(format!("auto.{}.conf", s.name)), vhost(&format!("{}.{}", s.name, c.domain), &(pasta(&s.root) + &php)))
+        let do_usuario = include_do_site(&dir, &s.name, "  Include \"{}\"\n");
+        fs::write(sites_dir.join(format!("auto.{}.conf", s.name)), vhost(&format!("{}.{}", s.name, c.domain), &(pasta(&s.root) + &php + &do_usuario)))
             .map_err(|e| e.to_string())?;
     }
     for p in list_proxies(c) {

@@ -638,11 +638,8 @@ fn iniciar(st: &App, svc: &str) -> Result<(), String> {
         "nginx" => nginx::start(st, &c, &logs)?,
         "apache" => {
             let conf = apache::write_apache(&st.home, &c)?;
-            let root = Path::new(&c.bin).join("apache").join(&c.apache);
             subir_php_cgis(st, &c, &logs, "apache")?;
-            let mut cmd = Command::new(root.join("bin/httpd.exe"));
-            cmd.arg("-f").arg(conf).env(SMTP_DO_SENDMAIL, smtp_mailpit(&c)).env("PATH", path_do_apache(&c));
-            spawn(cmd, &logs.join("apache.out"), &portas(&c, "apache")).inspect_err(|_| parar_php_cgis(st, "apache"))?
+            spawn(apache::comando(&c, &conf), &logs.join("apache.out"), &portas(&c, "apache")).inspect_err(|_| parar_php_cgis(st, "apache"))?
         }
         "redis" => {
             let exe = redis_exe(&c).ok_or_else(|| format!("O Redis ainda não está em {}/redis. Instale em Ajustes → Componentes.", c.bin))?;
@@ -675,7 +672,7 @@ fn iniciar(st: &App, svc: &str) -> Result<(), String> {
             }
             let mut cmd = Command::new(base.join("bin/mysqld.exe"));
             cmd.args([
-                "--no-defaults".into(),
+                opcoes_do_mysql(&st.home), // o MariaDB só aceita esta como a primeira
                 format!("--basedir={}", fwd(&base)),
                 format!("--datadir={}", fwd(&data)),
                 format!("--port={}", c.mysql_port),
@@ -906,13 +903,60 @@ fn stop(st: State<App>, svc: String) {
     do_stop(&st, &svc)
 }
 
+// O my.ini do usuário, se existir. As opções da linha de comando (porta, pasta de dados...) valem por cima dele.
+fn opcoes_do_mysql(home: &Path) -> String {
+    let ini = home.join("mysql/my.ini");
+    if ini.is_file() { format!("--defaults-file={}", fwd(&ini)) } else { "--no-defaults".into() }
+}
+
+// Configuração do usuário para o Apache e o Nginx: <web>/extra/*.conf (geral) e <web>/extra/sites/<site>.conf.
+// O app inclui e nunca apaga. Devolve a linha do include geral, ou vazio sem nenhum arquivo.
+fn include_geral(dir: &Path, linha: &str) -> String {
+    let extra = dir.join("extra");
+    if tem_conf(&extra) { linha.replace("{}", &fwd(&extra)) } else { String::new() }
+}
+
+fn include_do_site(dir: &Path, site: &str, linha: &str) -> String {
+    let f = dir.join("extra/sites").join(format!("{site}.conf"));
+    if f.is_file() { linha.replace("{}", &fwd(&f)) } else { String::new() }
+}
+
+fn tem_conf(dir: &Path) -> bool {
+    fs::read_dir(dir).into_iter().flatten().flatten().any(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("conf")))
+}
+
+// Confere a configuração antes de parar o servidor no ar: um erro num arquivo do usuário o deixaria fora.
+// Sem arquivo do usuário não confere: o -t do Apache leva cerca de 1 s.
+fn conferir_conf(home: &Path, c: &Cfg, web: &str) -> Result<(), String> {
+    let extra = home.join(web).join("extra");
+    if !tem_conf(&extra) && !tem_conf(&extra.join("sites")) {
+        return Ok(());
+    }
+    let mut cmd = if web == "apache" {
+        apache::comando(c, &apache::write_apache(home, c)?)
+    } else {
+        nginx::write_nginx(home, c)?;
+        nginx::comando(home, c)
+    };
+    let out = cmd.arg("-t").creation_flags(NO_WINDOW).output().map_err(|e| format!("{web}: {e}"))?;
+    let msg = String::from_utf8_lossy(&out.stderr);
+    // o Nginx também tenta abrir as portas no -t: "syntax is ok" já diz que os arquivos estão certos
+    if out.status.success() || msg.contains("syntax is ok") {
+        return Ok(());
+    }
+    Err(format!("O servidor segue no ar como estava. Corrija a sua configuração em {} e recarregue:\n{}", fwd(&extra), msg.trim()))
+}
+
 // Reescreve os sites a partir de www\ e reinicia o Apache e o Nginx que estiverem rodando.
 fn do_reload(st: &App) -> Result<(), String> {
     let mut r = Ok(());
     for web in ["apache", "nginx"] {
         if running(st, web) && r.is_ok() {
-            parar(st, web); // sem o do_stop: o link público segue se o servidor voltar na mesma porta
-            r = do_start(st, web);
+            r = conferir_conf(&st.home, &load_cfg(&st.home), web);
+            if r.is_ok() {
+                parar(st, web); // sem o do_stop: o link público segue se o servidor voltar na mesma porta
+                r = do_start(st, web);
+            }
         }
     }
     ngrok::conferir(st);
@@ -1886,6 +1930,50 @@ mod tests {
     }
 
     #[test]
+    fn configuracao_do_usuario_entra_na_conf_e_nunca_e_apagada() {
+        let h = tmp("conf-propria");
+        let gravar = |p: String, t: &str| {
+            let f = h.join(p);
+            fs::create_dir_all(f.parent().unwrap()).unwrap();
+            fs::write(f, t).unwrap();
+        };
+        let c = Cfg { bin: fwd(&h.join("bin")), www: fwd(&h.join("www")), ssl: false, ..Cfg::default() };
+        gravar(format!("bin/apache/{}/bin/httpd.exe", c.apache), "");
+        gravar(format!("bin/php/{}/php8apache2_4.dll", c.php), "");
+        gravar(format!("bin/nginx/{}/nginx.exe", c.nginx), "");
+        gravar("www/loja/index.php".into(), "");
+        gravar("www/blog/index.php".into(), "");
+        let home = h.join("home");
+        let ler = |f: &str| fs::read_to_string(home.join(f)).unwrap();
+        let gerar = || {
+            apache::write_apache(&home, &c).unwrap();
+            nginx::write_nginx(&home, &c).unwrap();
+        };
+        gerar();
+        let gerados = ["apache/httpd.conf", "nginx/nginx.conf", "apache/sites/auto.loja.conf", "nginx/sites/auto.loja.conf"];
+        assert!(gerados.iter().all(|f| !ler(f).contains("/extra/")), "sem arquivo do usuário, nada muda");
+        assert_eq!(opcoes_do_mysql(&home), "--no-defaults");
+
+        for web in ["apache", "nginx"] {
+            gravar(format!("home/{web}/extra/geral.conf"), "# minha");
+            gravar(format!("home/{web}/extra/sites/loja.conf"), "# minha");
+        }
+        gravar("home/mysql/my.ini".into(), "[mysqld]");
+        gerar();
+        let d = fwd(&home);
+        assert!(ler("apache/httpd.conf").ends_with(&format!("Include \"{d}/apache/sites/*.conf\"\nInclude \"{d}/apache/extra/*.conf\"\n")), "por último: vale por cima do gerado");
+        assert!(ler("nginx/nginx.conf").ends_with(&format!("  include \"{d}/nginx/sites/*.conf\";\n  include \"{d}/nginx/extra/*.conf\";\n}}\n")));
+        assert!(ler("apache/sites/auto.loja.conf").ends_with(&format!("  Include \"{d}/apache/extra/sites/loja.conf\"\n</VirtualHost>\n")));
+        let ng = ler("nginx/sites/auto.loja.conf");
+        let pos = |t: &str| ng.find(t).unwrap_or_else(|| panic!("{t}: {ng}"));
+        assert!(pos("deny all;") < pos("/extra/sites/loja.conf") && pos("/extra/sites/loja.conf") < pos("location / {"), "depois da regra do .env e antes das outras\n{ng}");
+        assert!(!ler("apache/sites/auto.blog.conf").contains("/extra/") && !ler("nginx/sites/auto.blog.conf").contains("/extra/"), "só no site do arquivo");
+        assert_eq!(opcoes_do_mysql(&home), format!("--defaults-file={d}/mysql/my.ini"));
+        assert_eq!((ler("apache/extra/geral.conf"), ler("nginx/extra/sites/loja.conf")), ("# minha".into(), "# minha".into()));
+        let _ = fs::remove_dir_all(&h);
+    }
+
+    #[test]
     fn adminer_so_no_localhost_e_so_desta_maquina() {
         let h = tmp("painel-banco"); // o nome não pode ter "adminer": o caminho da www entra na conf
         let arquivo = |p: String| {
@@ -2089,6 +2177,61 @@ mod tests {
         do_start(&a, "apache").unwrap();
         so_nome_local_abre_o_site_padrao(c.http_port, c.https_port);
         do_stop(&a, "apache");
+        let _ = fs::remove_dir_all(&a.home);
+    }
+
+    #[test]
+    #[ignore = "sobe o Apache e o Nginx da C:/elefante/bin em porta livre: rode `cargo test servico_real -- --ignored`"]
+    fn servico_real_erro_na_conf_do_usuario_nao_derruba_o_servidor() {
+        let (a, c) = app_real("real-conf-propria");
+        for (web, porta, geral, certo, errado) in [
+            ("apache", c.http_port, "Timeout 90\n", "Redirect 410 /ola\n", "DiretivaErrada 1\n"),
+            ("nginx", c.nginx_http_port, "gzip on;\n", "location = /ola { return 410; }\n", "location / { return 410; }\n"),
+        ] {
+            let site = a.home.join(web).join("extra/sites/loja.conf");
+            fs::create_dir_all(site.parent().unwrap()).unwrap();
+            do_start(&a, web).unwrap();
+            assert_eq!(pedir(porta, "loja.lvh.me", "/ola").0, 404, "{web}: ainda sem o arquivo");
+            let pid = || a.procs.lock().unwrap()[web].id();
+
+            fs::write(a.home.join(web).join("extra/geral.conf"), geral).unwrap();
+            fs::write(&site, certo).unwrap();
+            let antes = pid();
+            do_reload(&a).unwrap();
+            assert_ne!(pid(), antes, "{web}: reiniciou");
+            assert_eq!(pedir(porta, "loja.lvh.me", "/ola").0, 410, "{web}: a regra do site vale");
+            assert_ne!(pedir(porta, "localhost", "/ola").0, 410, "{web}: e só nele");
+
+            fs::write(&site, errado).unwrap();
+            let antes = pid();
+            let e = do_reload(&a).unwrap_err();
+            assert!(e.contains("loja.conf") && e.contains("segue no ar"), "{web}: {e}");
+            assert_eq!(pid(), antes, "{web}: o mesmo processo segue no ar");
+            assert_eq!(pedir(porta, "loja.lvh.me", "/ola").0, 410, "{web}: com a configuração de antes");
+            do_stop(&a, web);
+        }
+        let _ = fs::remove_dir_all(&a.home);
+    }
+
+    #[test]
+    #[ignore = "sobe um MariaDB descartável em porta livre: rode `cargo test servico_real -- --ignored`"]
+    fn servico_real_mariadb_le_o_my_ini_do_usuario() {
+        let (a, c) = app_real("real-my-ini");
+        let c = Cfg { mysql: menu::versions(Path::new("C:/elefante/bin/mysql")).pop().unwrap(), ..c };
+        save_cfg(&a.home, &c).unwrap();
+        fs::create_dir_all(a.home.join("mysql")).unwrap();
+        fs::write(a.home.join("mysql/my.ini"), "[mysqld]\nmax_connections=77\nport=1\n").unwrap();
+        do_start(&a, "mysql").unwrap();
+        let r = Command::new(Path::new(&c.bin).join("mysql").join(&c.mysql).join("bin/mysql.exe"))
+            .args(["--no-defaults", "-uroot", "-h127.0.0.1", &format!("-P{}", c.mysql_port), "-N", "-e", "select @@max_connections, @@port"])
+            .output()
+            .unwrap();
+        do_stop(&a, "mysql");
+        assert_eq!(String::from_utf8_lossy(&r.stdout).trim(), format!("77\t{}", c.mysql_port), "o arquivo vale, e a porta segue a do Elefante\n{}", String::from_utf8_lossy(&r.stderr));
+
+        fs::write(a.home.join("mysql/my.ini"), "[mysqld]\nopcao_errada=1\n").unwrap();
+        let e = do_start(&a, "mysql").unwrap_err();
+        assert!(e.contains("opcao_errada"), "{e}");
         let _ = fs::remove_dir_all(&a.home);
     }
 

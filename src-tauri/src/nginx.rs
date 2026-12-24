@@ -93,7 +93,8 @@ pub fn write_nginx(home: &Path, c: &Cfg) -> Result<PathBuf, String> {
     let extras = php_extras(c);
     for s in &sites {
         let cgi = porta_php_do_site(c, &extras, PHP_CGI_SITES, s).unwrap_or(PHP_CGI);
-        fs::write(sites_dir.join(format!("auto.{}.conf", s.name)), server(&format!("{}.{}", s.name, c.domain), &s.root, "", "", cgi))
+        let do_usuario = include_do_site(&dir, &s.name, "  include \"{}\";\n");
+        fs::write(sites_dir.join(format!("auto.{}.conf", s.name)), server(&format!("{}.{}", s.name, c.domain), &s.root, "", &do_usuario, cgi))
             .map_err(|e| e.to_string())?;
     }
     // proxy: tudo para o servidor de desenvolvimento, com o WebSocket do HMR
@@ -136,8 +137,9 @@ http {{
   access_log "{logs}/nginx-access.log";
   error_log "{logs}/nginx-error.log" warn;
   include "{d}/sites/*.conf";
-}}
+{do_usuario}}}
 "#,
+        do_usuario = include_geral(&dir, "  include \"{}/*.conf\";\n"),
         d = fwd(&dir),
         logs = fwd(&home.join("logs")),
     );
@@ -146,15 +148,17 @@ http {{
     Ok(f)
 }
 
+pub fn comando(home: &Path, c: &Cfg) -> Command {
+    let mut cmd = Command::new(Path::new(&c.bin).join("nginx").join(&c.nginx).join("nginx.exe"));
+    // caminhos relativos: o nginx.exe lê os argumentos no charset do Windows e não abre pasta com acento (usuário José)
+    cmd.current_dir(home.join("nginx")).args(["-p", "./", "-c", "nginx.conf", "-e", "../logs/nginx-error.log"]);
+    cmd
+}
+
 // Sobe os php-cgi (o do PHP ativo e um por versão escolhida em algum site; param junto com o Nginx) e devolve o
 // processo do Nginx.
 pub fn start(st: &App, c: &Cfg, logs: &Path) -> Result<Child, String> {
     write_nginx(&st.home, c)?;
     subir_php_cgis(st, c, logs, "nginx")?;
-
-    let root = Path::new(&c.bin).join("nginx").join(&c.nginx);
-    let mut cmd = Command::new(root.join("nginx.exe"));
-    // caminhos relativos: o nginx.exe lê os argumentos no charset do Windows e não abre pasta com acento (usuário José)
-    cmd.current_dir(st.home.join("nginx")).args(["-p", "./", "-c", "nginx.conf", "-e", "../logs/nginx-error.log"]);
-    spawn(cmd, &logs.join("nginx.out"), &portas(c, "nginx")).inspect_err(|_| parar_php_cgis(st, "nginx"))
+    spawn(comando(&st.home, c), &logs.join("nginx.out"), &portas(c, "nginx")).inspect_err(|_| parar_php_cgis(st, "nginx"))
 }
