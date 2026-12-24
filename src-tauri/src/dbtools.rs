@@ -596,6 +596,8 @@ fn usa_o_da_tabela(def: &str) -> bool {
 // coluna renomeada aparece como uma nova mais uma que sobrou.
 fn diferenca(modelo: &BTreeMap<String, Tabela>, alvo: &BTreeMap<String, Tabela>) -> Vec<String> {
     let id = |n: &str| format!("`{}`", n.replace('`', "``"));
+    // um nome com quebra de linha sairia do comentário e viraria comando
+    let comentado = |sql: String| format!("-- {}", sql.replace(['\n', '\r'], " "));
     // `tabela` -> as colunas de texto que vão para o charset do modelo. O da tabela só vale para coluna nova: as que já
     // existem guardam o de antes, e entram uma a uma
     let texto: BTreeMap<String, Vec<&String>> = modelo
@@ -642,11 +644,11 @@ fn diferenca(modelo: &BTreeMap<String, Tabela>, alvo: &BTreeMap<String, Tabela>)
         if !p.is_empty() {
             v.push(format!("ALTER TABLE {t}\n{};", p.join(",\n")));
         }
-        v.extend(a.colunas.iter().filter(|(n, _)| !m.colunas.iter().any(|(x, _)| x.eq_ignore_ascii_case(n))).map(|(n, _)| format!("-- ALTER TABLE {t} DROP COLUMN {n};")));
-        v.extend(a.chaves.keys().filter(|k| !m.chaves.contains_key(*k)).map(|k| format!("-- ALTER TABLE {t} DROP {k};")));
+        v.extend(a.colunas.iter().filter(|(n, _)| !m.colunas.iter().any(|(x, _)| x.eq_ignore_ascii_case(n))).map(|(n, _)| comentado(format!("ALTER TABLE {t} DROP COLUMN {n};"))));
+        v.extend(a.chaves.keys().filter(|k| !m.chaves.contains_key(*k)).map(|k| comentado(format!("ALTER TABLE {t} DROP {k};"))));
     }
     v.extend(soltas.iter().map(|(n, k, l)| format!("ALTER TABLE {} ADD {};", id(n), modelo.get(*n).and_then(|m| m.chaves.get(*k)).unwrap_or(l))));
-    v.extend(alvo.keys().filter(|k| !modelo.contains_key(*k)).map(|k| format!("-- DROP TABLE {};", id(k))));
+    v.extend(alvo.keys().filter(|k| !modelo.contains_key(*k)).map(|k| comentado(format!("DROP TABLE {};", id(k)))));
     v
 }
 
@@ -1368,6 +1370,19 @@ mod tests {
         assert_eq!(t.chaves.keys().map(String::as_str).collect::<Vec<_>>(), ["CONSTRAINT `ck`", "FOREIGN KEY `fk`", "KEY `k`", "KEY `u`", "PRIMARY KEY"]);
         assert_eq!(t.opcoes, "ENGINE=InnoDB DEFAULT CHARSET=latin1", "o contador não é estrutura");
         assert!(t.criar.ends_with("\n) ENGINE=InnoDB DEFAULT CHARSET=latin1") && !t.criar.contains("AUTO_INCREMENT="));
+    }
+
+    #[test]
+    fn nome_com_quebra_de_linha_nao_sai_do_comentario() {
+        let t = |sql: &str| ler_tabela(sql);
+        let modelo = BTreeMap::from([("t".to_string(), t("CREATE TABLE `t` (\n  `id` int\n) ENGINE=InnoDB"))]);
+        let mut a = t("CREATE TABLE `t` (\n  `id` int\n) ENGINE=InnoDB");
+        a.colunas.push(("`x\nDROP DATABASE c;`".into(), "int".into()));
+        a.chaves.insert("KEY `k\r\nDROP DATABASE k;`".into(), String::new());
+        let alvo = BTreeMap::from([("t".to_string(), a), ("y\nDROP DATABASE t;".to_string(), t("CREATE TABLE `y` (\n  `id` int\n) ENGINE=InnoDB"))]);
+        let v = diferenca(&modelo, &alvo);
+        assert_eq!(v.len(), 3, "{v:?}");
+        assert!(v.iter().all(|l| l.starts_with("-- ") && !l.contains(['\n', '\r'])), "{v:?}");
     }
 
     #[test]

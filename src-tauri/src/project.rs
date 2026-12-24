@@ -110,7 +110,9 @@ fn falta_o_vendor(dir: &Path) -> bool {
 // A pasta vendor pode ter outro nome ou lugar, no config.vendor-dir do composer.json.
 fn autoload(dir: &Path) -> PathBuf {
     let composer = ler_json(&dir.join("composer.json")).unwrap_or_default();
-    dir.join(composer["config"]["vendor-dir"].as_str().unwrap_or("vendor")).join("autoload.php")
+    // \\servidor\pasta fica de fora: só procurar o arquivo já mandaria o login do Windows para o servidor de um projeto clonado
+    let na_rede = |v: &&str| v.replace('\\', "/").starts_with("//");
+    dir.join(composer["config"]["vendor-dir"].as_str().filter(|v| !na_rede(v)).unwrap_or("vendor")).join("autoload.php")
 }
 
 // Deixa um projeto clonado pronto: dependências, .env e banco. Um .env que já existe nunca é tocado, e o
@@ -465,6 +467,17 @@ mod tests {
         assert_eq!((sem_a_libs, com_a_libs), (true, (false, true)));
         assert_eq!(depois_da_falha, (true, true, false));
         assert!(msg.contains("key:generate") && msg.contains(".env configurado") && env.contains("DB_DATABASE=loja"), "{msg}");
+    }
+
+    #[test]
+    fn vendor_dir_na_rede_nao_e_procurado() {
+        let d = std::env::temp_dir().join(format!("elefante-teste-vendor-{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        for (v, pasta) in [(r"\\\\evil.example\\x", "vendor"), ("//evil.example/x", "vendor"), (r"/\\evil.example/x", "vendor"), ("libs", "libs"), ("../libs", "../libs")] {
+            fs::write(d.join("composer.json"), format!(r#"{{"config":{{"vendor-dir":"{v}"}}}}"#)).unwrap();
+            assert_eq!(autoload(&d), d.join(pasta).join("autoload.php"), "{v}");
+        }
+        let _ = fs::remove_dir_all(&d);
     }
 
     // O Composer que para no meio (aqui, um script no lugar dele) não deixa a pasta que barraria a próxima tentativa.
