@@ -356,7 +356,7 @@ fn list_sites(c: &Cfg) -> Vec<Site> {
             })
         })
         .collect();
-    v.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    v.sort_by_key(|s| s.name.to_lowercase());
     v
 }
 
@@ -796,6 +796,7 @@ fn shutting_down() -> bool {
     unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) != 0 }
 }
 
+#[allow(clippy::zombie_processes)] // quem sai do mapa já terminou: o try_wait o recolheu
 fn running(st: &App, svc: &str) -> bool {
     let mut p = st.procs.lock().unwrap();
     let saiu = match p.get_mut(svc) {
@@ -2131,7 +2132,7 @@ mod tests {
             bin: "C:/elefante/bin".into(),
             www: fwd(&h.join("www")),
             apache: menu::versions(Path::new("C:/elefante/bin/apache")).pop().unwrap(),
-            php: menu::versions(Path::new("C:/elefante/bin/php")).into_iter().filter(|v| v.starts_with("php-8.4")).last().unwrap(),
+            php: menu::versions(Path::new("C:/elefante/bin/php")).into_iter().rfind(|v| v.starts_with("php-8.4")).unwrap(),
             http_port: porta_sobrando(),
             https_port: porta_sobrando(),
             nginx_http_port: porta_sobrando(),

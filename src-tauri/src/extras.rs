@@ -93,8 +93,8 @@ pub async fn atualizacao_instalar(app: AppHandle) -> Result<(), String> {
         registrar(&home, &format!("atualização: {e}"));
         "A atualização ficou sem concluir agora. Confira a internet e tente de novo em alguns minutos.".to_string()
     };
-    let u = app.updater().map_err(&falhou)?.check().await.map_err(&falhou)?.ok_or("O Elefante já está na versão mais nova.")?;
-    let pacote = u.download(|_, _| {}, || {}).await.map_err(&falhou)?;
+    let u = app.updater().map_err(falhou)?.check().await.map_err(falhou)?.ok_or("O Elefante já está na versão mais nova.")?;
+    let pacote = u.download(|_, _| {}, || {}).await.map_err(falhou)?;
     let a = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let st = a.state::<App>();
@@ -455,7 +455,7 @@ fn caminho_do_log(st: &App, c: &Cfg, name: &str) -> Result<PathBuf, String> {
         "mailpit" => l.join("mailpit.out"),
         "elefante" => l.join("elefante.log"),
         "php" => php_log(c, &st.home),
-        x if x.starts_with("proc:") => l.join(format!("proc-{}.log", &x[5..].replace(|ch: char| !ch.is_ascii_alphanumeric(), ""))),
+        x if x.starts_with("proc:") => l.join(format!("proc-{}.log", x[5..].replace(|ch: char| !ch.is_ascii_alphanumeric(), ""))),
         x if x.starts_with("site:") => {
             // o nome vem da tela: só vale site da lista, nunca um caminho
             let s = list_sites(c).into_iter().find(|s| s.name == x[5..]).ok_or("Esse site saiu da lista. Atualize a tela e tente de novo.")?;

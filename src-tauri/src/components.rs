@@ -636,7 +636,7 @@ pub struct Atualizacao {
 }
 
 // Primeiro "x.y.z" do nome: "node-v24.10.0-win-x64" -> (24, 10, 0), "mariadb-10.6.28-winx64" -> (10, 6, 28).
-fn tres_numeros(nome: &str) -> Option<(u32, u32, u32)> {
+fn tres_numeros(nome: &str) -> Option<Versao> {
     nome.split(|ch: char| !(ch.is_ascii_digit() || ch == '.')).find_map(|p| {
         let mut n = p.split('.').map(|x| x.parse().ok());
         let v = (n.next()??, n.next()??, n.next()??);
@@ -644,14 +644,16 @@ fn tres_numeros(nome: &str) -> Option<(u32, u32, u32)> {
     })
 }
 
+type Versao = (u32, u32, u32);
+
 // A mais nova da mesma linha, se for mais nova que a atual. Node: mesma maior (a LTS segue na linha); Python e
 // MariaDB: mesma maior.menor (trocar de série do MariaDB pede atualizar os dados, fora daqui).
-fn nova_da_linha(qual: &str, atual: (u32, u32, u32), candidatas: impl IntoIterator<Item = (u32, u32, u32)>) -> Option<(u32, u32, u32)> {
+fn nova_da_linha(qual: &str, atual: Versao, candidatas: impl IntoIterator<Item = Versao>) -> Option<Versao> {
     candidatas.into_iter().filter(|x| x.0 == atual.0 && (qual == "node" || x.1 == atual.1) && *x > atual).max()
 }
 
 // Versões de uma série do MariaDB (API de downloads), com o sha256 do zip do Windows x64.
-fn ler_mariadb(json: &str) -> Result<Vec<((u32, u32, u32), String)>, String> {
+fn ler_mariadb(json: &str) -> Result<Vec<(Versao, String)>, String> {
     let v: serde_json::Value = serde_json::from_str(json).map_err(|_| LISTA_ESTRANHA.to_string())?;
     Ok(v["releases"]
         .as_object()
@@ -675,7 +677,7 @@ fn atualizacao_de(c: &Cfg, qual: &'static str) -> Result<Option<Atualizacao>, St
         _ => ("MariaDB", Some(c.mysql.clone()).filter(|m| m.starts_with("mariadb-") && b.join("mysql").join(m).join("bin/mysqld.exe").is_file()).unwrap_or_default()),
     };
     let Some(v) = tres_numeros(&atual) else { return Ok(None) };
-    let candidatas: Vec<(u32, u32, u32)> = if qual == "mysql" {
+    let candidatas: Vec<Versao> = if qual == "mysql" {
         ler_mariadb(&baixar_texto(&format!("https://downloads.mariadb.org/rest-api/mariadb/{}.{}/", v.0, v.1), "MariaDB")?)?.into_iter().map(|(n, _)| n).collect()
     } else {
         disponiveis(c, qual)?.iter().filter_map(|d| tres_numeros(&d.pasta)).collect()
@@ -837,7 +839,7 @@ pub fn atualizar(st: State<App>, qual: String) -> Result<String, String> {
 // ---- correção (patch) do PHP ativo: 8.4.27 -> 8.4.28 ----
 
 // "php-8.4.27-Win32-vs17-x64" -> ((8, 4, 27), "Win32-vs17-x64"). O resto (TS/NTS, compilador) diz qual PHP é.
-fn versao_e_resto(pasta: &str) -> Option<((u32, u32, u32), &str)> {
+fn versao_e_resto(pasta: &str) -> Option<(Versao, &str)> {
     let (v, resto) = pasta.strip_prefix("php-")?.split_once('-')?;
     let mut n = v.split('.').map(|x| x.parse().ok());
     Some(((n.next()??, n.next()??, n.next()??), resto))

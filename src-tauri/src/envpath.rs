@@ -176,12 +176,12 @@ mod tests {
         let (p84, p85) = (r"C:\elefante\bin\php\php-8.4".to_string(), r"C:\elefante\bin\php\php-8.5".to_string());
         // inclui um PHP 7.4 posto à mão, %VAR% e o ';' do fim: tudo isso é do usuário e não muda
         let usuario = r"%USERPROFILE%\bin;C:\Ferramentas;C:\elefante\bin\php\php-7.4;";
-        let (p, nossos) = mesclar(usuario, &[p84.clone()], &[]);
+        let (p, nossos) = mesclar(usuario, std::slice::from_ref(&p84), &[]);
         assert_eq!(p, format!("{p84};{usuario}"));
         assert_eq!(nossos, vec![p84.clone()]);
-        let (p, nossos) = mesclar(&p, &[p85.clone()], &nossos);
+        let (p, nossos) = mesclar(&p, std::slice::from_ref(&p85), &nossos);
         assert_eq!(p, format!("{p85};{usuario}"), "sai a versão anterior, entra a nova");
-        assert_eq!(mesclar(&p, &[p85.clone()], &nossos), (p.clone(), nossos.clone()), "mesma versão: nada muda");
+        assert_eq!(mesclar(&p, std::slice::from_ref(&p85), &nossos), (p.clone(), nossos.clone()), "mesma versão: nada muda");
         assert_eq!(mesclar(&p, &[], &nossos).0, usuario, "remover volta exatamente ao PATH do usuário");
     }
 

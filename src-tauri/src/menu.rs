@@ -410,16 +410,19 @@ pub fn watch(app: AppHandle) {
 
             // running() de cada serviço aqui também é o que percebe quem caiu (vira aviso no próximo ciclo)
             let sig = format!(
-                "{:?}{}{}{}|{}|{}|{}|{}|{}|{}|{:?}{}|{}",
+                "{:?}{}{}{}{}|{}|{}|{}|{:?}{:?}|{:?}{:?}|{}|{:?}{}|{}",
                 SERVICES.map(|s| running(&st, s)),
-                format!("{}{}", mailpit_exe(&c).is_some(), postgres_exe(&c).is_some()),
+                mailpit_exe(&c).is_some(),
+                postgres_exe(&c).is_some(),
                 redis_exe(&c).is_some(),
                 memcached_exe(&c).is_some(),
                 list_sites(&c).iter().map(|s| s.name.clone()).collect::<Vec<_>>().join(","),
                 versions(&b.join("php")).join(","),
                 c.php,
-                format!("{:?}{:?}", versions(&b.join("nodejs")), node_dir(&c)),
-                format!("{:?}{:?}", versions(&b.join("python")), components::python_dir(&c)),
+                versions(&b.join("nodejs")),
+                node_dir(&c),
+                versions(&b.join("python")),
+                components::python_dir(&c),
                 c.www,
                 c.iniciar,
                 xdebug::ligado(&c),

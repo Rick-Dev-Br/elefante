@@ -126,7 +126,7 @@ fn chave_valor(l: &str) -> Option<(bool, String, String)> {
 
 // Vale a última linha ativa, como no próprio PHP.
 fn valor_de(txt: &str, chave: &str) -> String {
-    txt.lines().filter_map(chave_valor).filter(|(a, k, _)| *a && k == chave).last().map_or_else(String::new, |(_, _, v)| v)
+    txt.lines().filter_map(chave_valor).rfind(|(a, k, _)| *a && k == chave).map_or_else(String::new, |(_, _, v)| v)
 }
 
 fn definir(txt: &str, chave: &str, valor: &str) -> String {
