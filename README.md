@@ -20,9 +20,14 @@
 ## ✨ O que ele faz
 
 - **Sites automáticos** — cada pasta em `C:\elefante\www` vira `http://<pasta>.lvh.me`, sem precisar mexer no arquivo `hosts`. Cada site mostra o tipo do projeto (Laravel 12, Astro…) e avisa quando o PHP ativo não atende o que o `composer.json` pede. Se existir uma subpasta `public/`, ela vira a raiz do site; se ela não tiver página de entrada e existir `dist/index.html` (Astro, Vite), a raiz é o `dist/`.
+- **Projeto em outra pasta** — para usar um projeto de fora da `www` sem mover nada, crie uma junção no Prompt de Comando: `mklink /J C:\elefante\www\loja D:\projetos\loja`. Ele vira `http://loja.lvh.me`. Para desfazer, `rmdir C:\elefante\www\loja` tira só a junção.
 - **Apache e Nginx** — rodam juntos, cada um nas suas portas (padrão 80/443 e 8080/8443), ou só um deles. Mesmos sites e certificado. Qualquer PHP roda nos dois, do 5.6 ao 8.x: o TS (Thread Safe) pelo módulo do Apache, e o NTS (Non Thread Safe) pelo `php-cgi` (FastCGI), com um `php-cgi` para cada servidor.
+- **PHP por site** — cada site pode rodar numa versão do PHP diferente da ativa, no Apache e no Nginx, pelo botão **PHP do site**. O terminal e os processos do projeto usam a mesma versão.
+- **Proxy** — em **Sites → Novo proxy**, um endereço `.lvh.me` leva a um servidor de desenvolvimento (Vite, Next, Node), com o recarregar sozinho funcionando.
+- **Compartilhar na internet** — com o ngrok instalado em Componentes, o botão de cada site abre um link público para ele. Qualquer pessoa com o link acessa, até você desligar.
 - **Serviços e portas** — em Ajustes, cada serviço tem a sua porta, o endereço em que escuta e se sobe com **Iniciar tudo**.
 - **Redis** — opcional, baixado em Componentes (build do projeto redis-windows, conferida pelo sha256 publicado).
+- **Memcached e PostgreSQL** — opcionais, baixados em Componentes. O backup, a cópia e as outras ferramentas de banco do app são só do MariaDB.
 - **HTTPS local** — CA própria instalada no repositório do usuário (sem admin) e um certificado com todos os sites. Funciona no Chrome e no Edge.
 - **Componentes com um clique** — Apache, Nginx, PHP, MariaDB, Composer, HeidiSQL e Mailpit baixados das fontes oficiais e conferidos antes de instalar.
 - **Aviso de versão nova** — do Node, do Python e do MariaDB (na linha em uso) e do Apache, Nginx, Redis, Memcached e Mailpit (a versão que este Elefante oferece). A nova entra numa pasta ao lado da antiga, que continua na `bin`; se não iniciar, a anterior volta.
@@ -34,6 +39,7 @@
 - **Painel de processos** — `php artisan serve`, `npm run dev`, `queue:work`… liga e desliga por projeto, com log.
 - **Bancos de dados** — criar, copiar e apagar por banco (apagar salva um backup antes), backup automático uma vez por dia, restaurar sempre como banco novo, importar `.sql` arrastando o arquivo, e trazer bancos de uma pasta de dados antiga (de outra instalação do MariaDB) sem alterar o original.
 - **HeidiSQL já conectado** — o botão de cada banco abre o HeidiSQL direto no MariaDB deste PC, sem passar pela lista de sessões.
+- **Adminer** — administra o banco pelo navegador, em `localhost/adminer`. Só abre neste PC, mesmo com o Apache ou o Nginx abertos na rede.
 - **Voltar a um ponto** — um backup pode voltar por cima do próprio banco. O estado de agora é salvo antes, e volta sozinho se o backup não entrar inteiro.
 - **Raio-X das consultas** — grava o que o site manda para o MariaDB e aponta as consultas repetidas e as que leem linhas demais. O arquivo da gravação é apagado no fim.
 - **Comparar dois bancos** — monta o SQL que deixa as tabelas de um iguais às do outro. Só mostra: o que apagaria dados vem comentado, e quem roda é você.
@@ -42,6 +48,7 @@
 - **E-mails de teste** — Mailpit em `http://localhost:8025` (SMTP na porta `1025`; as duas mudam em Ajustes).
 - **Bandeja do sistema** — menu com serviços, sites, troca de versão do PHP e opção de iniciar com o Windows.
 - **Quem está na porta?** — mostra qual programa ocupa a 80/443/3306 e permite encerrá-lo.
+- **Diagnóstico** — no Painel, confere portas, Visual C++, versões, `hosts`, PATH e certificado, e diz o que arrumar.
 - **PATH do Windows** — põe as versões ativas (PHP, Composer, MariaDB, Node, Apache, Nginx) no PATH do usuário, pelo botão **Recarregar agora** (Ajustes) e pelo menu **Ferramentas**, ou sozinho ao abrir o Elefante e ao trocar de versão (Ajustes → *Manter as versões ativas no PATH do Windows*). Recarregar tira o que o Elefante pôs antes e as pastas apagadas da bin (ex.: um PHP removido à mão), e põe as versões ativas, num passo só. Fora disso não mexe em nada: o resto do seu PATH fica igual. Não precisa de admin.
 - **Simular sem internet** — corta a rede do PHP, do Node ou do Python por um tempo, inteira, só a internet ou só um endereço, com um aviso no topo enquanto durar. Também há regras fixas por executável. Veja abaixo.
 - **Pastas de outra instalação** — em Ajustes, a pasta bin e a pasta dos sites podem apontar para outra instalação organizada do mesmo jeito (`bin\<programa>\<versão>`). Na primeira execução o Elefante usa sempre as pastas dele, em `C:\elefante`.
