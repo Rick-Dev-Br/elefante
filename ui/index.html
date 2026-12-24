@@ -620,7 +620,7 @@ function toast(msg, kind = 'info', opts = {}) {
   };
   pinta(msg, kind);
   if (opts.action) {
-    const b = document.createElement('button'); b.className = 'btn small danger'; b.textContent = opts.action.label;
+    const b = document.createElement('button'); b.className = 'btn small' + (opts.action.confirmar ? ' danger' : ''); b.textContent = opts.action.label;
     b.onclick = async () => {
       // com `confirmar`: o 1º clique mostra o que acontece e vira "Confirmar"; o aviso deixa de sumir sozinho
       if (opts.action.confirmar && !b.dataset.confirmado) { b.dataset.confirmado = '1'; el.querySelector('.t-msg').textContent += '\n' + opts.action.confirmar; b.textContent = 'Confirmar'; clearTimeout(timer); return; }
@@ -737,19 +737,34 @@ async function acao(el, fn, { aviso = '', pausa = false } = {}) {
   finally { if (pausa) busy--; el.disabled = false; el.classList.remove(cls); refresh().catch(fail); }
 }
 
+// cmd: 'start' ou 'stop', um serviço por vez. Cada linha muda quando o serviço dela sobe ou para. O que falhar vira um
+// aviso e não impede os outros. Devolve quantos falharam.
+async function cadaServico(cmd, svcs) {
+  let falhas = 0;
+  for (const svc of svcs) {
+    $('p-' + svc).textContent = cmd === 'stop' ? 'parando…' : 'iniciando…';
+    try { await invoke(cmd, { svc }); } catch (e) { falhas++; fail(`${$('s-' + svc).querySelector('b').textContent}: ${e}`); }
+    await refresh(true);
+  }
+  return falhas;
+}
+const ligados = () => SERVICOS.filter((x) => cur[x]);
+
 // Parar leva também o que foi ligado à mão sem estar marcado (os processos primeiro); iniciar sobe só os marcados,
-// e os processos marcados depois dos serviços. Cada linha muda quando o serviço dela sobe ou para. O que falhar vira um
-// aviso e não impede os outros.
+// e os processos marcados depois dos serviços.
 async function iniciarOuPararTudo() {
   const parar = tudoNoAr(cur);
   if (parar) await invoke('procs_parar_todos');
-  for (const svc of parar ? SERVICOS.filter((x) => cur[x]).reverse() : cur.iniciar) {
-    $('p-' + svc).textContent = parar ? 'parando…' : 'iniciando…';
-    try { await invoke(parar ? 'stop' : 'start', { svc }); } catch (e) { fail(`${$('s-' + svc).querySelector('b').textContent}: ${e}`); }
-    await refresh(true);
-  }
+  await cadaServico(parar ? 'stop' : 'start', parar ? ligados().reverse() : cur.iniciar);
   if (!parar) await invoke('procs_iniciar_marcados');
 }
+
+// Para todos antes de subir: dois serviços podem ter trocado de porta entre si.
+const reiniciarLigados = () => acao($('all'), async () => {
+  const svcs = ligados();
+  await cadaServico('stop', [...svcs].reverse());
+  if (!await cadaServico('start', svcs)) return 'Serviços reiniciados.';
+}, { aviso: 'Reiniciando os serviços…', pausa: true });
 
 document.addEventListener('click', async (ev) => {
   const t = ev.target.closest('button, a'); if (!t) return;
@@ -1217,7 +1232,8 @@ $('saveprefs').addEventListener('click', (e) => {
   acao(e.currentTarget, async () => {
     await invoke('save_config', { cfg: { ...cfg, php: cur.php } }); // o PHP ativo continua o que está (ele troca na hora, fora daqui)
     ajustesSalvos = JSON.stringify(cfg); marcarSujo();
-    return 'Salvo. Pare e inicie os serviços pra valer.';
+    if (!ligados().length) return 'Salvo.';
+    toast('Salvo. Vale depois de reiniciar os serviços ligados, o que derruba as conexões abertas.', 'ok', { action: { label: 'Reiniciar agora', run: () => { reiniciarLigados(); } } });
   });
 });
 
