@@ -592,8 +592,28 @@ fn usa_o_da_tabela(def: &str) -> bool {
     ["char", "varchar", "tinytext", "text", "mediumtext", "longtext", "enum", "set"].contains(&tipo) && !def.contains(" CHARACTER SET ")
 }
 
+// "decimal(10,2) unsigned NOT NULL" -> "decimal(10,2) unsigned". O espaço dentro de um enum fica entre aspas.
+fn tipo(def: &str) -> &str {
+    let mut aspas = false;
+    let fim = def.find(|ch: char| {
+        aspas ^= ch == '\'';
+        ch == ' ' && !aspas
+    });
+    let t = &def[..fim.unwrap_or(def.len())];
+    if def[t.len()..].starts_with(" unsigned") { &def[..t.len() + " unsigned".len()] } else { t }
+}
+
+// Trocar o tipo da coluna pode cortar o que está nela? Só o mesmo tipo com um tamanho único maior é seguro:
+// decimal(10,2) para decimal(10,4) tira dois algarismos antes da vírgula.
+fn pode_cortar(de: &str, para: &str) -> bool {
+    let (de, para) = (tipo(de), tipo(para));
+    let tamanho = |t: &str| t.split_once('(').and_then(|(base, n)| Some((base.to_string(), n.strip_suffix(')')?.parse::<u32>().ok()?)));
+    let cresce = tamanho(de).zip(tamanho(para)).is_some_and(|((a, n), (b, m))| a == b && m >= n);
+    de != para && !cresce
+}
+
 // O SQL que deixa `alvo` com a estrutura de `modelo`. O que só existe no alvo vem comentado: apagar perde dados, e uma
-// coluna renomeada aparece como uma nova mais uma que sobrou.
+// coluna renomeada aparece como uma nova mais uma que sobrou. A troca de tipo que pode cortar dados leva um aviso em cima.
 fn diferenca(modelo: &BTreeMap<String, Tabela>, alvo: &BTreeMap<String, Tabela>) -> Vec<String> {
     let id = |n: &str| format!("`{}`", n.replace('`', "``"));
     // um nome com quebra de linha sairia do comentário e viraria comando
@@ -635,7 +655,14 @@ fn diferenca(modelo: &BTreeMap<String, Tabela>, alvo: &BTreeMap<String, Tabela>)
         for (col, def) in &m.colunas {
             match a.colunas.iter().find(|(n, _)| n.eq_ignore_ascii_case(col)) {
                 None => p.push(format!("  ADD COLUMN {col} {def} {antes}")),
-                Some((_, d)) if d != def || texto.get(&t).is_some_and(|l| l.contains(&col)) => p.push(format!("  MODIFY COLUMN {col} {def}")),
+                Some((_, d)) if d != def || texto.get(&t).is_some_and(|l| l.contains(&col)) => {
+                    let aviso = if pode_cortar(d, def) {
+                        format!("  {}\n", comentado(format!("ATENÇÃO: {col} passa de {} para {}. O que não couber pode ser cortado: faça um backup antes.", tipo(d), tipo(def))))
+                    } else {
+                        String::new()
+                    };
+                    p.push(format!("{aviso}  MODIFY COLUMN {col} {def}"));
+                }
                 _ => {}
             }
             antes = format!("AFTER {col}");
@@ -943,15 +970,43 @@ enum Cmd {
     Junto, // comando de banco grudado em outro na mesma linha (ex.: "USE loja; INSERT ...")
 }
 
+// Tira o que esconderia o comando no começo da linha: o BOM do Bloco de Notas e o `/*!50003` do mysqldump.
+fn sem_condicional(s: &str) -> &str {
+    let t = s.trim_start_matches('\u{feff}').trim();
+    t.strip_prefix("/*!").map_or(t, |r| r.trim_start_matches(|ch: char| ch.is_ascii_digit()).trim_start())
+}
+
+// Diz quais linhas são o corpo de uma rotina (procedure, trigger...): do CREATE até o delimitador trocado pelo DELIMITER.
+// Ali um `USE INDEX` no começo da linha é parte da consulta. Na dúvida a linha fica de fora, e o `filtrar` a confere.
+struct Rotinas {
+    delimitador: Vec<u8>,
+    no_corpo: bool,
+}
+
+impl Rotinas {
+    // A linha continua um corpo já aberto?
+    fn continua(&mut self, linha: &[u8]) -> bool {
+        let continua = self.no_corpo;
+        let s = String::from_utf8_lossy(&linha[..linha.len().min(300)]);
+        let t = sem_condicional(&s);
+        let mut palavras = t.split_whitespace();
+        let primeira = palavras.next().unwrap_or("").to_ascii_uppercase();
+        if !continua && primeira == "DELIMITER" {
+            self.delimitador = palavras.next().unwrap_or(";").into();
+        } else if continua || primeira.starts_with("CREATE") {
+            let fecha = linha.windows(self.delimitador.len()).any(|w| w == self.delimitador);
+            self.no_corpo = self.delimitador != b";" && !fecha;
+        }
+        continua
+    }
+}
+
 // Linha do .sql que escolhe, cria, muda ou apaga um banco: formato do mysqldump (`/*!40000 DROP DATABASE ...*/;`),
 // do HeidiSQL e do phpMyAdmin. Olha só o começo: os INSERT gigantes do dump nunca começam com um desses comandos.
 // O ALTER vem no backup de procedures e triggers (`ALTER DATABASE `loja` CHARACTER SET ... ;;`) e cita o banco original.
 fn comando(linha: &[u8]) -> Option<Cmd> {
     let s = String::from_utf8_lossy(&linha[..linha.len().min(300)]);
-    let mut t = s.trim_start_matches('\u{feff}').trim(); // BOM do Bloco de Notas esconderia um USE na 1ª linha
-    if let Some(r) = t.strip_prefix("/*!") {
-        t = r.trim_start_matches(|ch: char| ch.is_ascii_digit()).trim_start(); // comentário condicional do mysqldump
-    }
+    let t = sem_condicional(&s);
     let up = t.to_ascii_uppercase();
     let cmd = if ["CREATE DATABASE", "CREATE SCHEMA", "DROP DATABASE", "DROP SCHEMA", "ALTER DATABASE", "ALTER SCHEMA"].iter().any(|k| up.starts_with(k)) {
         Cmd::Banco
@@ -979,6 +1034,7 @@ fn comando(linha: &[u8]) -> Option<Cmd> {
 // ou a leitura parou no meio. `leu` recebe quantos bytes cada linha tinha (é o que dá o percentual).
 fn filtrar(mut r: impl BufRead, w: &mut impl Write, mut leu: impl FnMut(u64)) -> Result<(), String> {
     let (mut linha, mut banco, mut num) = (Vec::new(), None::<String>, 0);
+    let mut rotinas = Rotinas { delimitador: b";".to_vec(), no_corpo: false };
     loop {
         linha.clear();
         let lidos = r
@@ -989,7 +1045,8 @@ fn filtrar(mut r: impl BufRead, w: &mut impl Write, mut leu: impl FnMut(u64)) ->
         }
         num += 1;
         leu(lidos as u64);
-        match comando(&linha) {
+        let cmd = if rotinas.continua(&linha) { None } else { comando(&linha) };
+        match cmd {
             Some(Cmd::Junto) => {
                 return Err(format!(
                     "A linha {num} do arquivo junta um USE ou CREATE/DROP/ALTER DATABASE com outro comando. Deixe esse comando sozinho na linha e importe de novo (nada foi mantido)."
@@ -1261,6 +1318,26 @@ mod tests {
         assert_eq!(String::from_utf8(saida).unwrap(), "DELIMITER ;;\nCREATE PROCEDURE p() SELECT 1 ;;\nDELIMITER ;\nALTER TABLE t ADD c INT;\n");
     }
 
+    // Numa rotina, a linha pode começar com USE INDEX ou DROP DATABASE: é o corpo dela, e não troca de banco.
+    #[test]
+    fn import_mantem_o_corpo_da_rotina() {
+        let corpo = "DELIMITER ;;\n/*!50003 CREATE*/ /*!50017 DEFINER=`root`@`localhost`*/ /*!50003 TRIGGER g BEFORE INSERT ON t FOR EACH ROW BEGIN\n\
+                     \x20 SELECT id INTO @x FROM t\n  USE INDEX (ix)\n  WHERE id = 1; SELECT 2;\n  use index (a); SELECT 3;\nEND */;;\nDELIMITER ;\n\
+                     DELIMITER $$\nCREATE PROCEDURE p()\nBEGIN\nDROP DATABASE velho;\nEND\n$$\nDELIMITER ;\n";
+        let mut saida = Vec::new();
+        filtrar(format!("USE `loja`;\n{corpo}").as_bytes(), &mut saida, |_| {}).unwrap();
+        assert_eq!(String::from_utf8(saida).unwrap(), corpo);
+    }
+
+    // Fora do corpo, o USE continua barrado, com qualquer delimitador.
+    #[test]
+    fn import_recusa_o_segundo_banco_entre_as_rotinas() {
+        for antes in ["", "/* rotinas */\n", "CREATE PROCEDURE p()\nSELECT 1 $$\n", "CREATE PROCEDURE p() SELECT 1 $$ -- fim\n", "CREATE PROCEDURE p()\nBEGIN\nDELIMITER x\nEND\n$$\n"] {
+            let e = filtrar(format!("USE loja;\nDELIMITER $$\n{antes}USE blog $$\n").as_bytes(), &mut Vec::new(), |_| {}).unwrap_err();
+            assert!(e.contains("'loja' e 'blog'"), "{antes}: {e}");
+        }
+    }
+
     #[test]
     fn import_conta_os_bytes_lidos() {
         let dump = "USE loja;\nx;\n";
@@ -1373,6 +1450,26 @@ mod tests {
     }
 
     #[test]
+    fn troca_de_tipo_que_pode_cortar_leva_aviso() {
+        for (de, para, corta) in [
+            ("decimal(10,4) DEFAULT NULL", "decimal(10,2) DEFAULT NULL", true),
+            ("decimal(10,2)", "decimal(10,4)", true),
+            ("datetime NOT NULL", "date NOT NULL", true),
+            ("varchar(80)", "varchar(20)", true),
+            ("int(11)", "int(11) unsigned", true),
+            ("enum('a','b c') NOT NULL", "enum('a') NOT NULL", true),
+            ("varchar(20) DEFAULT 'x'", "varchar(80) NOT NULL", false),
+            ("enum('a','b c') NOT NULL", "enum('a','b c') DEFAULT NULL", false),
+        ] {
+            assert_eq!(pode_cortar(de, para), corta, "{de} -> {para}");
+        }
+        let t = |def: &str| BTreeMap::from([("t".to_string(), ler_tabela(&format!("CREATE TABLE `t` (\n  `valor` {def}\n) ENGINE=InnoDB")))]);
+        let v = diferenca(&t("decimal(10,2)"), &t("decimal(10,4)"));
+        assert_eq!(v, ["ALTER TABLE `t`\n  -- ATENÇÃO: `valor` passa de decimal(10,4) para decimal(10,2). O que não couber pode ser cortado: faça um backup antes.\n  MODIFY COLUMN `valor` decimal(10,2);"]);
+        assert_eq!(diferenca(&t("varchar(80)"), &t("varchar(20)")), ["ALTER TABLE `t`\n  MODIFY COLUMN `valor` varchar(80);"]);
+    }
+
+    #[test]
     fn nome_com_quebra_de_linha_nao_sai_do_comentario() {
         let t = |sql: &str| ler_tabela(sql);
         let modelo = BTreeMap::from([("t".to_string(), t("CREATE TABLE `t` (\n  `id` int\n) ENGINE=InnoDB"))]);
@@ -1481,6 +1578,24 @@ mod tests {
         assert_eq!(q("SELECT GROUP_CONCAT(id ORDER BY id) FROM meudb.t").trim(), "1,2");
     }
 
+    // Voltar apaga o banco antes de importar: uma rotina com USE INDEX no começo da linha tem que entrar.
+    #[test]
+    #[ignore = "sobe um MariaDB descartável: rode `cargo test import_real -- --ignored`"]
+    fn import_real_volta_banco_com_use_index_na_rotina() {
+        let d = descartavel("use-index");
+        let (c, backup) = (&d.c, d.tmp.join("loja.sql"));
+        let q = |s: &str| sql(c, c.mysql_port, s).unwrap();
+        q("CREATE DATABASE loja; CREATE TABLE loja.t (id INT, KEY ix (id)); INSERT INTO loja.t VALUES (1)");
+        q("CREATE PROCEDURE loja.p() SELECT id FROM loja.t\nUSE INDEX (ix)\nWHERE id = 1");
+        dump_um(c, "loja", &backup).unwrap();
+        assert!(fs::read_to_string(&backup).unwrap().lines().any(|l| l.starts_with("USE INDEX")), "o backup guarda a quebra de linha");
+        q("INSERT INTO loja.t VALUES (2)");
+
+        voltar(c, &servidor(c).unwrap(), "loja", &backup, |_| {}).unwrap();
+        assert_eq!(q("SELECT GROUP_CONCAT(id) FROM loja.t").trim(), "1");
+        assert_eq!(q("CALL loja.p()").trim(), "1", "a rotina voltou inteira");
+    }
+
     // Porta trocada nos Ajustes com o MariaDB no ar, e outro servidor na porta nova: as telas, o backup e o Parar seguem
     // no do Elefante.
     #[test]
@@ -1548,6 +1663,11 @@ mod tests {
             assert_eq!(resta.len(), if alvo == "velho" { 2 } else { 0 }, "{resta:#?}");
         }
         assert!(dif("novo", "novo").is_empty());
+        q("CREATE DATABASE menor; CREATE TABLE menor.v (a DECIMAL(10,2), b DATE); CREATE DATABASE maior; CREATE TABLE maior.v (a DECIMAL(10,4), b DATETIME)");
+        let v = dif("menor", "maior");
+        assert_eq!(v[0].matches("-- ATENÇÃO").count(), 2, "{v:?}");
+        q(&format!("USE maior; {}", v.join("\n")));
+        assert!(dif("menor", "maior").is_empty(), "o SQL com os avisos roda");
         assert_eq!(q("SELECT nome, pai_id FROM velho.a_filho").trim(), "ana\t1", "os dados do alvo ficam");
         assert_eq!(q("SELECT sobra FROM velho.pai").trim(), "5", "a coluna que sobrou não foi apagada");
 
