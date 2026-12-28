@@ -4,7 +4,7 @@
   "build": { "frontendDist": "../ui" },
   "app": {
     "withGlobalTauri": true,
-    "windows": [{ "label": "main", "title": "Elefante", "width": 980, "height": 680, "minWidth": 560, "minHeight": 520 }],
+    "windows": [{ "label": "main", "title": "Elefante", "width": 980, "height": 680, "minWidth": 560, "minHeight": 520, "decorations": false }],
     "security": {
       "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:",
       "dangerousDisableAssetCspModification": ["style-src"]
@@ -17,6 +17,7 @@
     "shortDescription": "Elefante — ambiente local de desenvolvimento web, por Rick-Dev-Br",
     "longDescription": "Elefante: Apache, PHP, MariaDB e Mailpit para desenvolvimento web local, com sites automáticos, HTTPS local e criação rápida de projetos. Criado por Rick-Dev-Br.",
     "targets": ["nsis"],
+    "windows": { "nsis": { "installerIcon": "icons/icon.ico", "uninstallerIcon": "icons/icon.ico" } },
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.ico"]
   },
   "plugins": {

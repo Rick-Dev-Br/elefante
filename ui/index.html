@@ -17,27 +17,27 @@
   /* ---------- tokens ---------- */
   :root, :root[data-theme="dark"] {
     color-scheme: dark;
-    --bg:#0d0b14; --rail:#100e19; --surface:#15121f; --surface-2:#1b1827; --surface-3:#242034;
-    --hover:rgba(255,255,255,.065); --press:rgba(255,255,255,.1);
-    --border:rgba(255,255,255,.08); --border-strong:rgba(255,255,255,.15);
-    --text:#ebe9f3; --muted:#a8a4bb; --subtle:#8985a6;
-    --accent:#6d5ef0; --accent-hover:#7f72f4; --accent-active:#5d4fe0; --on-accent:#ffffff; --accent-fg:#a99dff;
-    --accent-tint:rgba(109,94,240,.18); --accent-ring:rgba(124,108,245,.55);
-    --ok:#34d399; --ok-tint:rgba(52,211,153,.14); --warn:#fbbf24; --warn-tint:rgba(251,191,36,.12);
-    --danger:#f87171; --danger-tint:rgba(248,113,113,.13);
-    --shadow:0 1px 0 rgba(255,255,255,.04) inset, 0 10px 30px rgba(0,0,0,.45);
+    --bg:#151718; --rail:#1a1c1e; --barra:#1d1f21; --surface:#181a1c; --surface-2:#202325; --surface-3:#2c2f32;
+    --hover:rgba(255,244,232,.07); --press:rgba(255,244,232,.12);
+    --border:#303335; --border-strong:#55585a;
+    --text:#fff4e8; --muted:#d5cdc3; --subtle:#aaa49b;
+    --accent:#ff6a13; --accent-hover:#ff8036; --accent-active:#ec5500; --on-accent:#151718; --accent-fg:#ff8a45; --accent-borda:transparent;
+    --accent-tint:rgba(255,106,19,.18); --accent-ring:#ff9a5e;
+    --ok:#2fdc46; --ok-tint:rgba(47,220,70,.14); --warn:#ffc53d; --warn-tint:rgba(255,197,61,.12);
+    --danger:#ff7b72; --danger-tint:rgba(255,123,114,.14);
+    --shadow:0 10px 30px rgba(0,0,0,.5);
   }
   :root[data-theme="light"] {
     color-scheme: light;
-    --bg:#f4f3f9; --rail:#edebf5; --surface:#ffffff; --surface-2:#f8f7fb; --surface-3:#edebf4;
-    --hover:rgba(40,30,90,.055); --press:rgba(40,30,90,.1);
-    --border:rgba(40,30,90,.1); --border-strong:rgba(40,30,90,.18);
-    --text:#15121f; --muted:#4d4864; --subtle:#6b6684;
-    --accent:#5b4bd9; --accent-hover:#4f3fcc; --accent-active:#4333b8; --on-accent:#ffffff; --accent-fg:#5240d0;
-    --accent-tint:rgba(91,75,217,.10); --accent-ring:rgba(91,75,217,.4);
-    --ok:#15803d; --ok-tint:rgba(21,128,61,.11); --warn:#b45309; --warn-tint:rgba(180,83,9,.11);
-    --danger:#b91c1c; --danger-tint:rgba(185,28,28,.09);
-    --shadow:0 1px 2px rgba(15,23,42,.06), 0 10px 30px rgba(15,23,42,.12);
+    --bg:#ffffff; --rail:#f2f0ed; --barra:#f7f5f3; --surface:#ffffff; --surface-2:#f7f5f3; --surface-3:#e9e6e1;
+    --hover:rgba(30,20,10,.055); --press:rgba(30,20,10,.1);
+    --border:#dfdbd5; --border-strong:#8f8a82;
+    --text:#1a1c1e; --muted:#4b4843; --subtle:#6a665f;
+    --accent:#ff6a13; --accent-hover:#ff8036; --accent-active:#ec5500; --on-accent:#151718; --accent-fg:#ad3f00; --accent-borda:#c24a00;
+    --accent-tint:rgba(255,106,19,.15); --accent-ring:#c24a00;
+    --ok:#167a2e; --ok-tint:rgba(22,122,46,.11); --warn:#8a5a00; --warn-tint:rgba(255,180,0,.16);
+    --danger:#b42318; --danger-tint:rgba(180,35,24,.09);
+    --shadow:0 1px 2px rgba(0,0,0,.06), 0 10px 30px rgba(0,0,0,.14);
   }
   :root {
     --duration-fast:120ms; --duration-default:200ms; --duration-slow:320ms; --mov:220ms cubic-bezier(.4,0,.2,1);
@@ -56,32 +56,38 @@
   [hidden] { display:none !important }
   :focus-visible { outline:2px solid var(--accent-ring); outline-offset:2px }
   .ic { width:18px; height:18px; flex:none; fill:none; stroke:currentColor; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round }
-  .ic.sm { width:15px; height:15px }
+  .ic.sm { width:15px; height:15px } .ic.cheio { fill:currentColor }
   ::-webkit-scrollbar { width:10px; height:10px } ::-webkit-scrollbar-track { background:transparent }
   ::-webkit-scrollbar-thumb { background:var(--border-strong); border-radius:10px; border:2px solid transparent; background-clip:padding-box }
   ::-webkit-scrollbar-thumb:hover { background:var(--subtle); background-clip:padding-box; border:2px solid transparent }
 
   /* ---------- estrutura ---------- */
-  .app { display:grid; grid-template-columns:212px 1fr; height:100vh }
-  .rail { background:var(--rail); border-right:1px solid var(--border); display:flex; flex-direction:column; padding:16px 12px 12px }
-  .brand { display:flex; align-items:center; gap:10px; padding:2px 6px 18px }
-  .brand .mark { width:34px; height:34px; border-radius:10px; background:var(--accent); color:#fdf6ee; display:grid; place-items:center; box-shadow:0 1px 0 rgba(255,255,255,.25) inset }
-  .brand .mark svg { width:22px; height:22px; fill:currentColor; stroke:none }
-  .brand b { display:block; font:600 15px/1.1 var(--font-display); letter-spacing:-.01em }
-  .brand small { color:var(--subtle); font-size:11px }
+  .app { display:grid; grid-template-columns:190px minmax(0,1fr); height:100vh }
+  .rail { background:var(--rail); border-right:1px solid var(--border); display:flex; flex-direction:column; padding:20px 8px 12px }
+  .brand { display:flex; align-items:center; gap:9px; padding:0 8px 22px }
+  .brand .mark { width:38px; height:38px; border-radius:9px; background:linear-gradient(#ff7414,#fc5000); color:#fff4e8; display:grid; place-items:center; flex:none }
+  .brand .mark svg { width:34px; height:34px; fill:currentColor; fill-rule:evenodd; stroke:none }
+  .brand b { font:700 20px/1.1 var(--font-display); letter-spacing:-.01em }
   nav { display:flex; flex-direction:column; gap:2px }
-  .nav { display:flex; align-items:center; gap:10px; height:36px; padding:0 10px; border:0; border-radius:8px; background:transparent; color:var(--muted); text-align:left; transition:background-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out), transform 90ms var(--ease-out) }
-  .nav:hover { background:var(--hover); color:var(--text) }
+  .nav { display:flex; align-items:center; gap:14px; height:38px; padding:0 12px; border:0; border-radius:6px; background:transparent; color:var(--text); font-size:14.5px; text-align:left; white-space:nowrap; transition:background-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out), transform 90ms var(--ease-out) }
+  .nav .ic { width:20px; height:20px }
+  .nav:hover { background:var(--hover) }
   .nav:active { transform:scale(.98); background:var(--press) }
-  .nav[aria-current="page"] { background:var(--surface-3); color:var(--text) }
-  .nav[aria-current="page"] .ic { color:var(--accent-fg) }
+  .nav[aria-current="page"] { background:var(--accent); color:var(--on-accent); font-weight:600 }
+  .nav[aria-current="page"] .count { color:inherit; font-weight:400 }
   .nav .dot { margin-left:auto; width:7px; height:7px; border-radius:50%; background:var(--warn); flex:none }
-  .nav .count { margin-left:auto; font-size:11px; color:var(--subtle); background:var(--hover); padding:1px 7px; border-radius:99px; min-width:22px; text-align:center }
-  .rail-foot { margin-top:auto; display:flex; flex-direction:column; gap:10px; padding:0 4px }
-  .sign { color:var(--subtle); font-size:11px; line-height:1.4 } .sign b { color:var(--muted); font-weight:600 }
-  main { overflow-y:auto; padding:22px 28px 28px; position:relative }
-  .top { display:flex; align-items:center; gap:12px; margin-bottom:20px }
-  .top h1 { margin:0; font:600 21px/1.2 var(--font-display); letter-spacing:-.015em; text-wrap:balance; flex:1 }
+  .nav .count { margin-left:auto; font-size:12px; color:var(--subtle); font-variant-numeric:tabular-nums }
+  .rail-foot { margin-top:auto; display:flex; flex-direction:column; gap:8px }
+  .sign { color:var(--subtle); font-size:11px; line-height:1.5; padding:0 12px } .sign b { color:var(--muted); font-weight:600 }
+  /* a barra da janela é da própria tela: a do Windows fica desligada no tauri.conf.json */
+  .dir { display:flex; flex-direction:column; min-width:0; height:100vh }
+  .janela { flex:none; display:flex; justify-content:flex-end; height:32px; background:var(--barra); border-bottom:1px solid var(--border) }
+  .janela button { width:46px; border:0; background:transparent; color:var(--text); display:grid; place-items:center; cursor:default } .janela button:hover { background:var(--hover) }
+  .janela button:last-child:hover { background:#c42b1c; color:#fff } .janela svg { width:11px; height:11px; fill:none; stroke:currentColor; stroke-width:1.1 }
+  main { flex:1; min-height:0; overflow-y:auto; padding:16px 24px 24px; position:relative }
+  .top { display:flex; align-items:center; gap:12px; margin-bottom:14px } .top > div { flex:1; min-width:0 } .top p { margin:0; color:var(--muted) }
+  .top h1 { margin:0; font:700 27px/1.2 var(--font-display); letter-spacing:-.015em; text-wrap:balance }
+  body[data-view="painel"] #summary { display:none }
   .pill { display:inline-flex; align-items:center; gap:8px; height:28px; padding:0 11px; border-radius:99px; background:var(--surface); border:1px solid var(--border); color:var(--muted); font-size:12px; transition:border-color var(--duration-default) var(--ease-out), color var(--duration-default) var(--ease-out) }
   .pill .d { width:7px; height:7px; border-radius:50%; background:var(--subtle); transition:background-color var(--duration-default) var(--ease-out), box-shadow var(--duration-default) var(--ease-out) }
   .pill[data-s="all"] { color:var(--text); border-color:var(--ok-tint) } .pill[data-s="all"] .d { background:var(--ok); box-shadow:0 0 0 3px var(--ok-tint) }
@@ -100,17 +106,17 @@
   pre.abre:not([hidden]) { overflow:auto } /* o log e o SQL são maiores que a caixa: sem isto, o fim fica cortado */
   details::details-content { height:0; opacity:0; overflow:clip; transition:height var(--mov), opacity var(--mov), content-visibility var(--mov) allow-discrete }
   details[open]::details-content { height:auto; opacity:1 }
-  h2 { margin:26px 0 10px; font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.09em; color:var(--subtle) }
+  h2 { margin:20px 0 9px; font-size:14px; font-weight:700; text-transform:uppercase; letter-spacing:.02em; color:var(--text) }
   h2:first-child { margin-top:0 }
   .sub { color:var(--muted); margin:-4px 0 14px }
 
   /* ---------- botões ---------- */
-  .btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; height:34px; padding:0 14px; border-radius:8px; border:1px solid var(--border-strong); background:var(--surface-2); color:var(--text); font-weight:500; white-space:nowrap;
+  .btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; height:34px; padding:0 14px; border-radius:6px; border:1px solid var(--border-strong); background:var(--surface); color:var(--text); font-weight:500; white-space:nowrap;
          transition:background-color var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out), transform 90ms var(--ease-out), box-shadow var(--duration-fast) var(--ease-out) }
   .btn:hover { background:var(--surface-3); border-color:var(--subtle) }
   .btn:active { transform:scale(.98) }
   .btn:disabled { opacity:.55; cursor:default; transform:none }
-  .btn.primary { background:var(--accent); border-color:transparent; color:var(--on-accent); font-weight:600; box-shadow:0 1px 0 rgba(255,255,255,.22) inset }
+  .btn.primary { background:var(--accent); border-color:transparent; color:var(--on-accent); font-weight:600 }
   .btn.primary:hover { background:var(--accent-hover) } .btn.primary:active { background:var(--accent-active) }
   .btn.danger { color:var(--danger) } .btn.danger:hover { background:var(--danger-tint); border-color:var(--danger) }
   .btn.small { height:28px; padding:0 10px; font-size:12px }
@@ -118,7 +124,7 @@
   .btn.icon:hover { background:var(--hover); color:var(--text); border-color:transparent }
   .loading { pointer-events:none } .loading > .ic { display:none }
   .btn.loading::before, .tile.loading::before, .toast .spin { content:""; display:inline-block; flex:none; width:13px; height:13px; border-radius:50%; border:2px solid currentColor; border-right-color:transparent; animation:gira .7s linear infinite }
-  .tile.loading::before { width:16px; height:16px; margin:2px; color:var(--accent-fg) } .toast .spin { width:15px; height:15px; color:var(--accent-fg) }
+  .tile.loading::before { width:18px; height:18px; margin:3px; color:var(--accent-fg) } .toast .spin { width:15px; height:15px; color:var(--accent-fg) }
   @keyframes gira { to { transform:rotate(360deg) } }
 
   /* ---------- carregando: linhas cinza no lugar da lista ---------- */
@@ -127,7 +133,7 @@
   .esq i:first-child { width:36px; height:36px; border-radius:10px } .esq i:nth-child(2) { flex:0 1 34% } .esq i:last-child { width:64px; margin-left:auto }
 
   /* ---------- listas / grupos ---------- */
-  .group { background:var(--surface); border:1px solid var(--border); border-radius:12px; overflow:hidden }
+  .group { background:var(--surface); border:1px solid var(--border-strong); border-radius:7px; overflow:hidden }
   .row-i { display:flex; align-items:center; gap:14px; padding:12px 16px; border-bottom:1px solid var(--border); transition:background-color var(--duration-fast) var(--ease-out) }
   .row-i:last-child { border-bottom:0 }
   .row-i:hover { background:var(--hover) }
@@ -135,49 +141,53 @@
   .ico-tile .st { position:absolute; right:-3px; bottom:-3px; width:11px; height:11px; border-radius:50%; background:var(--subtle); border:2px solid var(--surface); transition:background-color var(--duration-default) var(--ease-out) }
   .on .ico-tile { background:var(--ok-tint); color:var(--ok) } .on .ico-tile .st { background:var(--ok) }
   .grow { flex:1; min-width:0 } .grow b { display:block; font-weight:600 } .grow small { color:var(--subtle); display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-  .switch { position:relative; width:42px; height:24px; border-radius:99px; border:1px solid var(--border-strong); background:var(--surface-3); padding:0; flex:none; transition:background-color var(--duration-default) var(--ease-out), border-color var(--duration-default) var(--ease-out) }
-  .switch::after { content:""; position:absolute; top:2px; left:2px; width:18px; height:18px; border-radius:50%; background:var(--muted); transition:transform var(--duration-default) var(--ease-out), background-color var(--duration-default) var(--ease-out) }
+  .switch { position:relative; width:34px; height:20px; border-radius:99px; border:1px solid var(--border-strong); background:var(--surface-3); padding:0; flex:none; transition:background-color var(--duration-default) var(--ease-out), border-color var(--duration-default) var(--ease-out) }
+  .switch::after { content:""; position:absolute; top:2px; left:2px; width:14px; height:14px; border-radius:50%; background:var(--subtle); transition:transform var(--duration-default) var(--ease-out), background-color var(--duration-default) var(--ease-out) }
   .switch:hover { border-color:var(--subtle) }
-  .switch[aria-checked="true"] { background:var(--ok); border-color:transparent } .switch[aria-checked="true"]::after { transform:translateX(18px); background:#fff }
+  .switch[aria-checked="true"] { background:var(--accent); border-color:var(--accent-borda) } .switch[aria-checked="true"]::after { transform:translateX(14px); background:#fff4e8 }
   .switch:disabled { cursor:default } .switch.pending::after { animation:pulsa .8s var(--ease-in-out) infinite alternate }
   @keyframes pulsa { to { opacity:.45 } }
-  .painel { display:grid; grid-template-columns:1fr 1fr; gap:0 16px } .painel > section { display:flex; flex-direction:column; min-width:0 } .painel h2 { margin-top:0 }
-  .painel > section > .group { flex:1; display:flex; flex-direction:column } .painel > section > .group > .row-i { flex:1 }
-  .painel > .larga { grid-column:1/-1; margin-top:22px } .painel > .larga > .group { display:grid; grid-template-columns:1fr 1fr; grid-auto-flow:dense }
-  .larga .row-i:nth-of-type(2n+1) { border-right:1px solid var(--border) } .larga .row-i:nth-of-type(n+3) { border-bottom:0 } .larga .pedir { grid-column:1/-1; border-top:1px solid var(--border); border-bottom:0 }
-  .larga .grow .field { height:28px; margin-top:4px; font-size:12px }
-  .tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(118px, 1fr)); gap:10px }
-  .tile { display:flex; flex-direction:column; align-items:flex-start; gap:12px; padding:14px; border-radius:12px; background:var(--surface); border:1px solid var(--border); color:var(--text); text-align:left; font-weight:500;
+  /* Painel: um cartão por serviço, com a marca de cada um */
+  .svcs { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:10px } .svcs.q4 { grid-template-columns:repeat(4, minmax(0,1fr)) }
+  .svc { display:flex; align-items:center; gap:8px; height:58px; padding:0 10px; border:1px solid var(--border-strong); border-radius:7px; background:var(--surface) } .svcs:not(.q4) .svc { gap:14px; padding:0 14px 0 18px }
+  .svc .mc { width:28px; height:28px; flex:none; fill:var(--text) } .svc .mc.ic { width:30px; height:30px; fill:none; stroke:var(--text); stroke-width:1.5 }
+  .svc b { font-size:13.5px; line-height:1.3; white-space:nowrap } .svc small { display:flex; align-items:center; gap:6px; color:var(--muted); font-size:12px } .svc small span { overflow:hidden; text-overflow:ellipsis }
+  .svc .st { width:8px; height:8px; border-radius:50%; background:var(--subtle); flex:none; transition:background-color var(--duration-default) var(--ease-out) } .svc.on .st { background:var(--ok) } .svc.falta .st { display:none } .svc.falta .mc { opacity:.5 }
+  .langs { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:10px 18px; align-items:end } .langs .lb { display:flex; align-items:center; justify-content:space-between; height:24px; color:var(--muted); font-size:12.5px }
+  .langs .btn.icon { width:24px; height:24px } .langs #all { width:100%; height:36px } .langs .field { height:32px }
+  .risco { height:1px; margin:18px 0 0; border:0; background:var(--border-strong) } .risco + h2 { margin-top:14px }
+  .tiles { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:10px }
+  .tile { display:flex; align-items:center; gap:9px; height:46px; padding:0 10px; border-radius:7px; background:var(--surface); border:1px solid var(--border-strong); color:var(--text); text-align:left; font-size:12px; line-height:1.2;
           transition:background-color var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out), transform 90ms var(--ease-out) }
-  .tile .ic { width:20px; height:20px; color:var(--muted); transition:color var(--duration-fast) var(--ease-out) }
-  .tile:hover { background:var(--surface-2); border-color:var(--border-strong) } .tile:hover .ic { color:var(--accent-fg) }
+  .tile .ic { width:22px; height:22px; color:var(--accent-fg) }
+  .tile:hover { background:var(--surface-2); border-color:var(--accent-fg) }
   .tile:active { transform:scale(.98) }
 
   /* ---------- formulários ---------- */
-  .field { height:34px; width:100%; padding:0 11px; border-radius:8px; border:1px solid var(--border-strong); background:var(--surface-2); color:var(--text); transition:border-color var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out), background-color var(--duration-fast) var(--ease-out) }
+  .field { height:34px; width:100%; padding:0 11px; border-radius:6px; border:1px solid var(--border-strong); background:var(--surface-2); color:var(--text); transition:border-color var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out), background-color var(--duration-fast) var(--ease-out) }
   .field::placeholder { color:var(--subtle) } .field:hover { border-color:var(--subtle) }
   .field:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-tint) }
   .seg { display:inline-flex; padding:3px; gap:2px; border-radius:10px; background:var(--surface-2); border:1px solid var(--border) }
   .chip { height:28px; padding:0 12px; border-radius:7px; border:0; background:transparent; color:var(--muted); font-weight:500; transition:background-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out), transform 90ms var(--ease-out) }
   .chip:hover { color:var(--text); background:var(--hover) } .chip:active { transform:scale(.97) }
   .chip[aria-pressed="true"] { background:var(--accent-tint); color:var(--accent-fg) }
-  .newproj { display:flex; flex-direction:column; gap:10px; padding:16px; background:var(--surface); border:1px solid var(--border); border-radius:12px }
+  .newproj { display:flex; flex-direction:column; gap:10px; padding:16px; background:var(--surface); border:1px solid var(--border-strong); border-radius:7px }
   .line { display:flex; gap:10px; align-items:center } .line .field { flex:1 }
-  .form-grid { display:grid; grid-template-columns:150px 1fr; gap:10px 14px; align-items:center; padding:16px; background:var(--surface); border:1px solid var(--border); border-radius:12px }
+  .form-grid { display:grid; grid-template-columns:150px 1fr; gap:10px 14px; align-items:center; padding:16px; background:var(--surface); border:1px solid var(--border-strong); border-radius:7px }
   .form-grid label, .form-grid > span:not(:empty) { color:var(--muted); font-size:12px } .form-grid .check { color:var(--text); font-size:13px } .form-grid .span2 { grid-column:2 }
   .check { display:flex; align-items:center; gap:10px; color:var(--text); cursor:pointer; min-height:28px } .check input { width:16px; height:16px; accent-color:var(--accent) }
-  .toolbar { display:flex; align-items:center; gap:10px; margin-bottom:12px } .toolbar .field { max-width:260px } .toolbar .sp { flex:1 } .toolbar.wrap { flex-wrap:wrap }
+  .toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-bottom:12px } .toolbar .field { flex:1 1 120px; max-width:260px } .toolbar .sp { flex:1 0 0 }
   .pedir { display:flex; align-items:center; gap:10px; padding:10px 16px; border-bottom:1px solid var(--border); background:var(--surface-2) }
   .pedir label { color:var(--muted); font-size:12px; white-space:nowrap } .pedir .field { flex:1; min-width:120px; height:28px }
   .pedir.so-texto label { flex:1; white-space:normal; color:var(--text); font-size:12.5px }
-  .pedir.solto { margin-top:12px; border:1px solid var(--border); border-radius:12px }
+  .pedir.solto { margin:12px 0; border:1px solid var(--border-strong); border-radius:7px }
   .bk summary { display:flex; align-items:center; gap:10px; padding:10px 16px; cursor:pointer; list-style:none; border-bottom:1px solid var(--border); transition:background-color var(--duration-fast) var(--ease-out) }
   .bk summary::-webkit-details-marker { display:none } .bk summary:hover { background:var(--hover) }
   .bk summary::before { content:"›"; color:var(--subtle); font-size:15px; line-height:1; transition:transform var(--duration-fast) var(--ease-out) } .bk[open] summary::before { transform:rotate(90deg) }
   .bk:last-child:not([open]) summary { border-bottom:0 } .bk summary .sp { flex:1 } .bk summary b { font-weight:600 }
-  .svc-grid { display:grid; grid-template-columns:minmax(120px,1fr) minmax(170px,210px) 92px auto 92px; gap:10px 12px; align-items:center; padding:16px; background:var(--surface); border:1px solid var(--border); border-radius:12px }
+  .svc-grid { display:grid; grid-template-columns:minmax(120px,1fr) minmax(170px,210px) 92px auto 92px; gap:10px 12px; align-items:center; padding:16px; background:var(--surface); border:1px solid var(--border-strong); border-radius:7px }
   .svc-grid > span { color:var(--muted); font-size:12px } .svc-grid > .cab { color:var(--subtle); font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.06em }
-  .exts { display:grid; grid-template-columns:repeat(auto-fill, minmax(130px, 1fr)); gap:2px 12px; padding:12px 16px; background:var(--surface); border:1px solid var(--border); border-radius:12px }
+  .exts { display:grid; grid-template-columns:repeat(auto-fill, minmax(130px, 1fr)); gap:2px 12px; padding:12px 16px; background:var(--surface); border:1px solid var(--border-strong); border-radius:7px }
 
   /* ---------- sites ---------- */
   .site { display:flex; align-items:center; gap:14px; padding:10px 14px 10px 16px; border-bottom:1px solid var(--border); transition:background-color var(--duration-fast) var(--ease-out) }
@@ -185,7 +195,7 @@
   .avatar { width:34px; height:34px; border-radius:9px; background:var(--surface-3); color:var(--accent-fg); display:grid; place-items:center; font:600 14px var(--font-display); text-transform:uppercase; flex:none }
   .s-name { color:var(--text); font-weight:600; text-decoration:none; cursor:pointer; transition:color var(--duration-fast) var(--ease-out) } .s-name:hover { color:var(--accent-fg) }
   .s-path { display:block; color:var(--subtle); font:11.5px var(--mono); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-  .s-acts { display:flex; gap:2px; opacity:.55; transition:opacity var(--duration-fast) var(--ease-out) } .site:hover .s-acts, .s-acts:focus-within { opacity:1 }
+  .s-acts { display:flex; gap:2px }
   .empty { padding:34px 20px; text-align:center; color:var(--subtle) } .empty .ic { width:26px; height:26px; margin-bottom:8px }
   .meta-r { color:var(--subtle); font:12px var(--mono); white-space:nowrap }
   .tags { display:flex; gap:6px; margin-top:4px; flex-wrap:wrap }
@@ -193,13 +203,15 @@
   .tag.on { background:var(--ok-tint); color:var(--ok) } .tag.warn { background:var(--warn-tint); color:var(--warn) }
 
   /* ---------- logs / texto ---------- */
-  pre { margin:12px 0 0; padding:14px 16px; max-height:calc(100vh - 230px); min-height:160px; overflow:auto; background:var(--bg); border:1px solid var(--border); border-radius:12px; font:12px/1.55 var(--mono); white-space:pre-wrap; color:var(--muted) }
+  pre { margin:12px 0 0; padding:14px 16px; max-height:calc(100vh - 230px); min-height:160px; overflow:auto; background:var(--bg); border:1px solid var(--border); border-radius:7px; font:12px/1.55 var(--mono); white-space:pre-wrap; color:var(--muted) }
   #logout { max-height:calc(100vh - 290px) }
   .msgline { margin-top:12px; color:var(--muted); white-space:pre-wrap; font-size:12.5px }
 
   /* ---------- aviso e toasts ---------- */
-  .banner { display:flex; gap:12px; align-items:center; margin-bottom:18px; padding:12px 16px; border-radius:12px; background:var(--warn-tint); border:1px solid var(--warn); color:var(--text) }
+  .banner { display:flex; gap:12px; align-items:center; margin-bottom:18px; padding:10px 14px; border-radius:7px; background:var(--warn-tint); border:1px solid var(--warn); color:var(--text) }
   .banner .grow b { display:inline } .banner .ic { color:var(--warn) } .banner a { color:var(--warn); font-weight:600; text-decoration:none }
+  /* versão nova não é problema: sem o amarelo do aviso */
+  .banner.novo { background:var(--surface-2); border-color:var(--border-strong) } .banner.novo :is(.ic, a) { color:var(--accent-fg) }
   #toasts { position:fixed; right:18px; bottom:18px; display:flex; flex-direction:column; gap:10px; z-index:20; width:min(380px, calc(100vw - 36px)) }
   .toast { display:flex; align-items:flex-start; gap:12px; padding:12px 12px 12px 14px; border-radius:12px; background:var(--surface-3); border:1px solid var(--border-strong); box-shadow:var(--shadow); animation:toast-in var(--duration-default) var(--ease-out); transform-origin:bottom right }
   .toast.out { animation:toast-in var(--duration-default) var(--ease-out) reverse forwards }
@@ -215,19 +227,18 @@
   .nota { color:var(--subtle); font-size:12px; margin:0 }
   .group > .bk:last-child > summary, .group > .bk[open]:last-child > .form-grid { border-bottom:0 } .bk > .form-grid { border:0; border-radius:0 }
 
-  @media (max-width: 860px) { .app { grid-template-columns:64px 1fr } .nav span, .brand div, .sign, .nav .count { display:none } .nav { justify-content:center; padding:0 } .brand { justify-content:center; padding-bottom:14px } main { padding:18px } }
+  @media (max-width: 860px) { .app { grid-template-columns:64px minmax(0,1fr) } .nav span, .brand div:last-child, .sign, .nav .count { display:none } .nav { justify-content:center; padding:0 } .brand { justify-content:center; padding:0 0 14px } main { padding:16px 18px 18px } }
   /* pela largura do conteúdo, e não da janela: a barra lateral muda de tamanho no meio do caminho */
   main { container-type:inline-size }
   @container (max-width: 640px) {
-    .painel, .painel > .larga > .group { grid-template-columns:1fr } .painel > section + section { margin-top:22px }
-    .larga .row-i:nth-of-type(n) { border-right:0; border-bottom:1px solid var(--border) } .larga .row-i:last-child { border-bottom:0 }
+    .svcs, .svcs.q4, .langs, .tiles { grid-template-columns:repeat(2, minmax(0,1fr)) }
     .form-grid { grid-template-columns:1fr; gap:6px } .form-grid > :is(.field, .line, .seg, .check, div) { margin-bottom:8px } .form-grid > span:empty { display:none } .form-grid .span2 { grid-column:1 }
     .form-grid .line { flex-wrap:wrap }
     .svc-grid { grid-template-columns:1fr 92px auto 92px } .svc-grid > .cab, .svc-grid > .cab ~ span:nth-of-type(5) { display:none } .svc-grid > .check { grid-column:1/-1; margin-top:6px; font-weight:600 }
     .toolbar, .pedir, .row-i, .site { flex-wrap:wrap } .toolbar .field { max-width:none; flex:1 1 200px } .toolbar .sp { display:none }
     .row-i > .grow, .site > .grow { flex:1 1 180px } .pedir label { flex-basis:100%; white-space:normal }
   }
-  @container (max-width: 520px) { .top { flex-wrap:wrap } .top h1 { flex-basis:100% } }
+  @container (max-width: 520px) { .top { flex-wrap:wrap } .top > div { flex-basis:100% } }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important } }
 </style>
 </head>
@@ -266,38 +277,53 @@
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></symbol>
   <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 12.5 9 5 9-5"/><path d="m3 17 9 5 9-5"/></symbol>
   <symbol id="i-box" viewBox="0 0 24 24"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3.3 8 8.7 5 8.7-5M12 13v8"/></symbol>
+  <symbol id="m-apache" viewBox="0 0 24 24"><path d="M17.805 2.197v.066h.156v.44h.072v-.44h.156v-.066zm.9 0l-.175.353-.172-.353h-.087v.506h.067V2.3l.172.35h.045l.172-.35v.404h.066v-.506zm-4.257 1c-.204.31-.424.66-.66 1.06l-.04.062a44.457 44.457 0 00-1.265 2.29c-.187.36-.38.742-.577 1.146l2.267-.25c.66-.302.955-.578 1.242-.976a15.5 15.5 0 00.23-.342c.23-.363.46-.763.663-1.16.197-.386.37-.767.505-1.11.083-.22.15-.422.198-.6.042-.158.074-.307.1-.45-.884.15-1.965.295-2.668.33zM11.894 7.78l-.077.16c-.078.16-.157.32-.236.488-.086.18-.172.364-.26.552l-.132.287a75.265 75.265 0 00-1.427 3.3c-.163.397-.327.807-.493 1.23-.15.38-.297.765-.45 1.164l-.02.06c-.15.396-.3.802-.453 1.22l-.01.027.72-.08a.213.213 0 01-.042-.006c.863-.106 2.01-.75 2.75-1.547.342-.367.652-.8.94-1.306.213-.377.413-.795.604-1.258.168-.405.328-.843.48-1.318-.196.105-.423.18-.673.235a2.184 2.184 0 01-.273.046c.806-.31 1.314-.905 1.683-1.64a2.816 2.816 0 01-.968.428c-.06.012-.116.022-.174.03l-.043.006h.002c.278-.118.514-.248.718-.403a2.571 2.571 0 00.637-.698l.063-.104.077-.154a8.107 8.107 0 00.367-.85l.03-.088a3.04 3.04 0 00.123-.463.733.733 0 01-.094.065c-.243.145-.66.277-.996.34l.663-.074-.664.073h-.017l-.1.017c.006-.003.01-.006.017-.008l-2.265.25-.013.022zM8.27 16.45c-.117.323-.236.654-.355.992l-.005.015c-.016.046-.032.094-.05.142-.08.227-.15.432-.31.9.264.12.475.435.675.793a1.44 1.44 0 00-.466-.99c1.293.06 2.41-.27 2.99-1.217.05-.084.096-.173.14-.268-.26.333-.59.474-1.2.44 0 0-.004 0-.005.002l.004-.002c.9-.404 1.354-.79 1.754-1.433.094-.153.186-.32.28-.503-.788.81-1.702 1.04-2.664.865l-.72.078a6.43 6.43 0 00-.067.183zM15.42.112c-.376.222-1 .85-1.748 1.763l.686 1.294c.48-.687.97-1.307 1.462-1.836l.058-.062c-.02.02-.04.04-.057.062-.16.176-.644.74-1.375 1.863.703-.035 1.784-.18 2.666-.33.262-1.47-.258-2.142-.258-2.142s-.66-1.07-1.436-.61zm-3.084 6.402a40.253 40.253 0 011.306-2.26l.04-.064c.224-.352.45-.693.677-1.02l-.685-1.293-.157.192c-.197.245-.403.51-.613.79a39.853 39.853 0 00-2.016 2.97l-.022.038.893 1.763c.19-.378.38-.752.575-1.118zm-3.73 8.32c.158-.406.319-.81.483-1.225.156-.394.32-.79.484-1.19a91.133 91.133 0 011.6-3.604l.205-.424c.12-.243.237-.485.36-.724a.125.125 0 01.02-.04l-.895-1.763-.044.07c-.207.34-.414.687-.617 1.042a38.056 38.056 0 00-1.092 2.04l-.094.193a24.573 24.573 0 00-1.258 3.087 18.492 18.492 0 00-.52 1.997l.896 1.77c.117-.317.24-.638.364-.963zm-1.376-.476a13.38 13.38 0 00-.234 1.692c0 .02-.004.04-.005.06-.28-.45-1.03-.888-1.026-.884.537.778.944 1.55 1.005 2.31-.29.058-.684-.027-1.14-.195.475.436.83.556.97.588-.434.03-.89.328-1.346.67.668-.27 1.21-.38 1.596-.29-.61 1.74-1.23 3.655-1.843 5.69a.538.538 0 00.364-.354c.11-.368.84-2.786 1.978-5.965l.097-.27.028-.078c.12-.332.246-.672.374-1.02l.09-.237v-.004L7.24 14.3c-.003.02-.01.04-.012.06z"/></symbol>
+  <symbol id="m-nginx" viewBox="0 0 24 24"><path d="M12 0L1.605 6v12L12 24l10.395-6V6L12 0zm6 16.59c0 .705-.646 1.29-1.529 1.29-.631 0-1.351-.255-1.801-.81l-6-7.141v6.66c0 .721-.57 1.29-1.274 1.29H7.32c-.721 0-1.29-.6-1.29-1.29V7.41c0-.705.63-1.29 1.5-1.29.646 0 1.38.255 1.83.81l5.97 7.141V7.41c0-.721.6-1.29 1.29-1.29h.075c.72 0 1.29.6 1.29 1.29v9.18H18z"/></symbol>
+  <symbol id="m-mariadb" viewBox="0 0 24 24"><path d="M23.157 4.412c-.676.284-.79.31-1.673.372-.65.045-.757.057-1.212.209-.75.246-1.395.75-2.02 1.59-.296.398-1.249 1.913-1.249 1.988 0 .057-.65.998-.915 1.32-.574.713-1.08 1.079-2.14 1.59-.77.36-1.224.524-4.102 1.477-1.073.353-2.133.738-2.367.864-.852.449-1.515 1.036-2.203 1.938-1.003 1.32-.972 1.313-3.042.947a12.264 12.264 0 00-.675-.063c-.644-.05-1.023.044-1.332.334L0 17.193l.177.088c.094.05.353.234.561.398.215.17.461.347.55.391.088.044.17.088.183.101.012.013-.089.17-.228.353-.435.581-.593.871-.574 1.048.019.164.032.17.43.17.517-.006.826-.056 1.261-.208.65-.233 2.058-.94 2.784-1.4.776-.5 1.717-.998 1.956-1.042.082-.02.354-.07.594-.114.58-.107 1.464-.095 2.587.05.108.013.373.045.6.064.227.025.43.057.454.076.026.012.474.037.998.056.934.026 1.104.007 1.3-.189.126-.133.385-.631.498-.985.209-.643.417-.921.366-.492-.113.966-.322 1.692-.713 2.411-.259.499-.663 1.092-.934 1.395-.322.347-.315.36.088.315.619-.063 1.471-.397 2.096-.82.827-.562 1.647-1.691 2.19-3.03.107-.27.22-.22.183.083-.013.094-.038.315-.057.498l-.031.328.353-.202c.833-.48 1.414-1.262 2.127-2.884.227-.518.877-2.922 1.073-3.976a9.64 9.64 0 01.271-1.042c.127-.429.196-.555.48-.858.183-.19.625-.555.978-.808.72-.505.953-.75 1.187-1.205.208-.417.284-1.13.132-1.357-.132-.202-.284-.196-.763.006Z"/></symbol>
+  <symbol id="m-postgresql" viewBox="0 0 24 24"><path d="M23.5594 14.7228a.5269.5269 0 0 0-.0563-.1191c-.139-.2632-.4768-.3418-1.0074-.2321-1.6533.3411-2.2935.1312-2.5256-.0191 1.342-2.0482 2.445-4.522 3.0411-6.8297.2714-1.0507.7982-3.5237.1222-4.7316a1.5641 1.5641 0 0 0-.1509-.235C21.6931.9086 19.8007.0248 17.5099.0005c-1.4947-.0158-2.7705.3461-3.1161.4794a9.449 9.449 0 0 0-.5159-.0816 8.044 8.044 0 0 0-1.3114-.1278c-1.1822-.0184-2.2038.2642-3.0498.8406-.8573-.3211-4.7888-1.645-7.2219.0788C.9359 2.1526.3086 3.8733.4302 6.3043c.0409.818.5069 3.334 1.2423 5.7436.4598 1.5065.9387 2.7019 1.4334 3.582.553.9942 1.1259 1.5933 1.7143 1.7895.4474.1491 1.1327.1441 1.8581-.7279.8012-.9635 1.5903-1.8258 1.9446-2.2069.4351.2355.9064.3625 1.39.3772a.0569.0569 0 0 0 .0004.0041 11.0312 11.0312 0 0 0-.2472.3054c-.3389.4302-.4094.5197-1.5002.7443-.3102.064-1.1344.2339-1.1464.8115-.0025.1224.0329.2309.0919.3268.2269.4231.9216.6097 1.015.6331 1.3345.3335 2.5044.092 3.3714-.6787-.017 2.231.0775 4.4174.3454 5.0874.2212.5529.7618 1.9045 2.4692 1.9043.2505 0 .5263-.0291.8296-.0941 1.7819-.3821 2.5557-1.1696 2.855-2.9059.1503-.8707.4016-2.8753.5388-4.1012.0169-.0703.0357-.1207.057-.1362.0007-.0005.0697-.0471.4272.0307a.3673.3673 0 0 0 .0443.0068l.2539.0223.0149.001c.8468.0384 1.9114-.1426 2.5312-.4308.6438-.2988 1.8057-1.0323 1.5951-1.6698zM2.371 11.8765c-.7435-2.4358-1.1779-4.8851-1.2123-5.5719-.1086-2.1714.4171-3.6829 1.5623-4.4927 1.8367-1.2986 4.8398-.5408 6.108-.13-.0032.0032-.0066.0061-.0098.0094-2.0238 2.044-1.9758 5.536-1.9708 5.7495-.0002.0823.0066.1989.0162.3593.0348.5873.0996 1.6804-.0735 2.9184-.1609 1.1504.1937 2.2764.9728 3.0892.0806.0841.1648.1631.2518.2374-.3468.3714-1.1004 1.1926-1.9025 2.1576-.5677.6825-.9597.5517-1.0886.5087-.3919-.1307-.813-.5871-1.2381-1.3223-.4796-.839-.9635-2.0317-1.4155-3.5126zm6.0072 5.0871c-.1711-.0428-.3271-.1132-.4322-.1772.0889-.0394.2374-.0902.4833-.1409 1.2833-.2641 1.4815-.4506 1.9143-1.0002.0992-.126.2116-.2687.3673-.4426a.3549.3549 0 0 0 .0737-.1298c.1708-.1513.2724-.1099.4369-.0417.156.0646.3078.26.3695.4752.0291.1016.0619.2945-.0452.4444-.9043 1.2658-2.2216 1.2494-3.1676 1.0128zm2.094-3.988-.0525.141c-.133.3566-.2567.6881-.3334 1.003-.6674-.0021-1.3168-.2872-1.8105-.8024-.6279-.6551-.9131-1.5664-.7825-2.5004.1828-1.3079.1153-2.4468.079-3.0586-.005-.0857-.0095-.1607-.0122-.2199.2957-.2621 1.6659-.9962 2.6429-.7724.4459.1022.7176.4057.8305.928.5846 2.7038.0774 3.8307-.3302 4.7363-.084.1866-.1633.3629-.2311.5454zm7.3637 4.5725c-.0169.1768-.0358.376-.0618.5959l-.146.4383a.3547.3547 0 0 0-.0182.1077c-.0059.4747-.054.6489-.115.8693-.0634.2292-.1353.4891-.1794 1.0575-.11 1.4143-.8782 2.2267-2.4172 2.5565-1.5155.3251-1.7843-.4968-2.0212-1.2217a6.5824 6.5824 0 0 0-.0769-.2266c-.2154-.5858-.1911-1.4119-.1574-2.5551.0165-.5612-.0249-1.9013-.3302-2.6462.0044-.2932.0106-.5909.019-.8918a.3529.3529 0 0 0-.0153-.1126 1.4927 1.4927 0 0 0-.0439-.208c-.1226-.4283-.4213-.7866-.7797-.9351-.1424-.059-.4038-.1672-.7178-.0869.067-.276.1831-.5875.309-.9249l.0529-.142c.0595-.16.134-.3257.213-.5012.4265-.9476 1.0106-2.2453.3766-5.1772-.2374-1.0981-1.0304-1.6343-2.2324-1.5098-.7207.0746-1.3799.3654-1.7088.5321a5.6716 5.6716 0 0 0-.1958.1041c.0918-1.1064.4386-3.1741 1.7357-4.4823a4.0306 4.0306 0 0 1 .3033-.276.3532.3532 0 0 0 .1447-.0644c.7524-.5706 1.6945-.8506 2.802-.8325.4091.0067.8017.0339 1.1742.081 1.939.3544 3.2439 1.4468 4.0359 2.3827.8143.9623 1.2552 1.9315 1.4312 2.4543-1.3232-.1346-2.2234.1268-2.6797.779-.9926 1.4189.543 4.1729 1.2811 5.4964.1353.2426.2522.4522.2889.5413.2403.5825.5515.9713.7787 1.2552.0696.087.1372.1714.1885.245-.4008.1155-1.1208.3825-1.0552 1.717-.0123.1563-.0423.4469-.0834.8148-.0461.2077-.0702.4603-.0994.7662zm.8905-1.6211c-.0405-.8316.2691-.9185.5967-1.0105a2.8566 2.8566 0 0 0 .135-.0406 1.202 1.202 0 0 0 .1342.103c.5703.3765 1.5823.4213 3.0068.1344-.2016.1769-.5189.3994-.9533.6011-.4098.1903-1.0957.333-1.7473.3636-.7197.0336-1.0859-.0807-1.1721-.151zm.5695-9.2712c-.0059.3508-.0542.6692-.1054 1.0017-.055.3576-.112.7274-.1264 1.1762-.0142.4368.0404.8909.0932 1.3301.1066.887.216 1.8003-.2075 2.7014a3.5272 3.5272 0 0 1-.1876-.3856c-.0527-.1276-.1669-.3326-.3251-.6162-.6156-1.1041-2.0574-3.6896-1.3193-4.7446.3795-.5427 1.3408-.5661 2.1781-.463zm.2284 7.0137a12.3762 12.3762 0 0 0-.0853-.1074l-.0355-.0444c.7262-1.1995.5842-2.3862.4578-3.4385-.0519-.4318-.1009-.8396-.0885-1.2226.0129-.4061.0666-.7543.1185-1.0911.0639-.415.1288-.8443.1109-1.3505.0134-.0531.0188-.1158.0118-.1902-.0457-.4855-.5999-1.938-1.7294-3.253-.6076-.7073-1.4896-1.4972-2.6889-2.0395.5251-.1066 1.2328-.2035 2.0244-.1859 2.0515.0456 3.6746.8135 4.8242 2.2824a.908.908 0 0 1 .0667.1002c.7231 1.3556-.2762 6.2751-2.9867 10.5405zm-8.8166-6.1162c-.025.1794-.3089.4225-.6211.4225a.5821.5821 0 0 1-.0809-.0056c-.1873-.026-.3765-.144-.5059-.3156-.0458-.0605-.1203-.178-.1055-.2844.0055-.0401.0261-.0985.0925-.1488.1182-.0894.3518-.1226.6096-.0867.3163.0441.6426.1938.6113.4186zm7.9305-.4114c.0111.0792-.049.201-.1531.3102-.0683.0717-.212.1961-.4079.2232a.5456.5456 0 0 1-.075.0052c-.2935 0-.5414-.2344-.5607-.3717-.024-.1765.2641-.3106.5611-.352.297-.0414.6111.0088.6356.1851z"/></symbol>
+  <symbol id="m-redis" viewBox="0 0 24 24"><path d="M10.5 2.661l.54.997-1.797.644 2.409.218.748 1.246.467-1.121 2.077-.208-1.61-.613.426-1.017-1.578.519zm6.905 2.077L13.76 6.182l3.292 1.298.353-.146 3.293-1.298zm-10.51.312a2.97 1.153 0 0 0-2.97 1.152 2.97 1.153 0 0 0 2.97 1.153 2.97 1.153 0 0 0 2.97-1.153 2.97 1.153 0 0 0-2.97-1.152zM24 6.805s-8.983 4.278-10.395 4.953c-1.226.561-1.901.561-3.261.094C8.318 11.022 0 7.241 0 7.241v1.038c0 .24.332.499.966.8 1.277.613 8.34 3.677 9.45 4.206 1.112.53 1.9.54 3.313-.197 1.412-.738 8.049-3.905 9.326-4.57.654-.342.945-.602.945-.84zm-10.042.602L8.39 8.26l3.884 1.61zM24 10.637s-8.983 4.279-10.395 4.954c-1.226.56-1.901.56-3.261.093C8.318 14.854 0 11.074 0 11.074v1.038c0 .238.332.498.966.8 1.277.612 8.34 3.676 9.45 4.205 1.112.53 1.9.54 3.313-.197 1.412-.737 8.049-3.905 9.326-4.57.654-.332.945-.602.945-.84zm0 3.842l-10.395 4.954c-1.226.56-1.901.56-3.261.094C8.318 18.696 0 14.916 0 14.916v1.038c0 .239.332.499.966.8 1.277.613 8.34 3.676 9.45 4.206 1.112.53 1.9.54 3.313-.198 1.412-.737 8.049-3.904 9.326-4.569.654-.343.945-.613.945-.841z"/></symbol>
+  <symbol id="m-memcached" viewBox="0 0 24 24"><path d="M2.5 20V4h5.6L12 11l3.9-7h5.6v16h-5v-8.2L12 18.6 7.5 11.8V20z"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-motor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 12v.01M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></symbol>
+  <symbol id="i-shield-ok" viewBox="0 0 24 24"><path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6z"/><path d="m8.8 12 2.2 2.2 4.2-4.4"/></symbol>
+  <symbol id="i-term-q" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M12.5 15H17"/></symbol>
 </svg>
 
 <div class="app">
   <aside class="rail">
     <div class="brand">
       <div class="mark" aria-hidden="true">
-        <!-- elefante: orelhas, cabeça, tromba e presas -->
-        <svg viewBox="0 0 24 24"><ellipse cx="5.6" cy="10" rx="3.4" ry="4.6" opacity=".55"/><ellipse cx="18.4" cy="10" rx="3.4" ry="4.6" opacity=".55"/><circle cx="12" cy="10.2" r="6"/><path d="M10.4 14.6c0 3.6.2 5.4 1.9 6.1 1.5.6 2.8-.2 2.6-1.5-.2-1.1-1.3-1-1.5-2.2-.1-.9 0-1.6 0-2.4z"/></svg>
+        <svg viewBox="0 0 24 24"><path d="M8 16.34C8.15 16.47 8.32 16.42 8.5 16.37C9.42 16.12 10.01 15.28 10.38 14.46C10.46 14.29 10.58 14.08 10.6 13.89C10.64 13.54 10.48 13.14 10.35 12.83C10.26 12.62 10.16 12.3 9.94 12.2C9.77 12.38 9.63 13.38 9.53 13.69C9.39 14.12 9.2 14.57 8.99 14.98C8.84 15.26 8.64 15.53 8.43 15.77C8.3 15.92 8.11 16.05 8.02 16.22C8 16.27 8.01 16.29 8 16.34zM17.42 16.37C17.42 16.3 17.43 16.27 17.4 16.21C17.31 16.08 17.16 15.97 17.06 15.85C16.77 15.53 16.55 15.17 16.36 14.79C16.22 14.5 16.08 14.19 15.98 13.88C15.9 13.59 15.67 12.32 15.61 12.21C15.59 12.18 15.57 12.17 15.54 12.15C15.33 12.21 15.26 12.49 15.16 12.67C14.99 13.01 14.82 13.49 14.86 13.87C14.89 14.12 15.03 14.4 15.15 14.63C15.54 15.39 16.05 16.09 16.9 16.37C17.08 16.43 17.28 16.51 17.42 16.37zM12.39 3.93C11.15 4 9.95 4.56 9.21 5.57C8.03 7.18 8.18 9.23 9.31 10.82C9.76 11.45 10.41 11.95 10.67 12.7C11.08 13.85 11.15 15.21 11.21 16.42C11.25 17.25 11.29 18.12 11.62 18.9C11.85 19.45 12.28 19.91 12.8 20.2C13.38 20.53 14.03 20.61 14.68 20.52C15.28 20.44 15.94 20.09 16.3 19.6C16.87 18.84 16.91 17.53 15.9 17.13C15.67 17.04 15.4 17.04 15.19 17.16C14.98 17.27 14.74 17.56 14.91 17.8C14.99 17.9 15.12 17.95 15.2 18.06C15.42 18.38 15.16 18.73 14.86 18.84C14.63 18.93 14.33 18.89 14.12 18.76C13.19 18.18 13.9 16.13 14.11 15.3C14.2 14.91 14.28 14.53 14.38 14.14C14.54 13.58 14.62 12.95 14.89 12.43C15.21 11.81 15.73 11.36 16.12 10.79C17.28 9.09 17.42 6.85 15.97 5.27C15.06 4.27 13.71 3.87 12.39 3.93zM15.71 9.15C15.85 9.6 14.85 10.56 14.4 10.45C14.02 9.93 15.21 8.82 15.71 9.15zM11.06 10.46C10.61 10.58 9.62 9.57 9.78 9.12C10.31 8.89 11.45 9.98 11.06 10.46zM9.99 4.42C9.84 4.15 9.23 3.88 8.94 3.75C8.36 3.48 7.74 3.39 7.1 3.49C4.73 3.84 1 7.52 2.52 10.05C3.04 10.91 4.05 11.27 4.84 11.82C5.33 12.15 5.78 12.55 6.24 12.92C6.57 13.2 8.05 14.5 8.48 14.04C8.74 13.76 9.07 11.49 8.95 11.12C8.85 10.8 8.53 10.44 8.38 10.12C7.85 9.01 7.67 7.51 8.2 6.37C8.49 5.75 8.94 5.2 9.49 4.8C9.66 4.68 9.88 4.58 9.99 4.42zM15.47 4.41C15.55 4.55 15.73 4.63 15.87 4.74C16.56 5.27 17.04 5.89 17.34 6.71C17.78 7.9 17.36 9.32 16.85 10.41C16.73 10.65 16.52 10.87 16.44 11.13C16.34 11.46 16.69 13.78 16.92 14.04C17.36 14.54 18.54 13.35 18.83 13.08C19.31 12.66 19.78 12.22 20.28 11.82C21.03 11.24 21.98 10.87 22.5 10.03C22.89 9.41 23 8.62 22.85 7.9C22.47 6.06 20.26 3.67 18.34 3.46C17.73 3.39 17.13 3.51 16.57 3.75C16.3 3.87 15.63 4.19 15.47 4.41z"/></svg>
       </div>
-      <div><b>Elefante</b><small id="ver"></small></div>
+      <div><b>Elefante</b></div>
     </div>
     <nav aria-label="Seções">
-      <button class="nav" data-go="painel" aria-current="page"><svg class="ic"><use href="#i-grid"/></svg><span>Painel</span></button>
-      <button class="nav" data-go="sites"><svg class="ic"><use href="#i-window"/></svg><span>Sites</span><em class="count" id="c-sites" style="font-style:normal">0</em></button>
-      <button class="nav" data-go="php"><svg class="ic"><use href="#i-box"/></svg><span>PHP</span></button>
+      <button class="nav" data-go="painel" aria-current="page"><svg class="ic cheio"><use href="#i-grid"/></svg><span>Painel</span></button>
+      <button class="nav" data-go="sites"><svg class="ic"><use href="#i-layers"/></svg><span>Sites</span><em class="count" id="c-sites" style="font-style:normal">0</em></button>
+      <button class="nav" data-go="php"><svg class="ic"><use href="#i-code"/></svg><span>PHP</span></button>
       <button class="nav" data-go="bancos"><svg class="ic"><use href="#i-db"/></svg><span>Bancos de dados</span></button>
-      <button class="nav" data-go="processos"><svg class="ic"><use href="#i-activity"/></svg><span>Processos</span><em class="count" id="c-procs" style="font-style:normal">0</em></button>
+      <button class="nav" data-go="processos"><svg class="ic"><use href="#i-motor"/></svg><span>Processos</span><em class="count" id="c-procs" style="font-style:normal">0</em></button>
       <button class="nav" data-go="logs"><svg class="ic"><use href="#i-log"/></svg><span>Logs</span></button>
-      <button class="nav" data-go="firewall"><svg class="ic"><use href="#i-shield"/></svg><span>Bloqueio de rede</span></button>
-      <button class="nav" data-go="ajustes"><svg class="ic"><use href="#i-sliders"/></svg><span>Ajustes</span><i class="dot" id="aj_dot" title="Alterações não salvas" hidden></i></button>
+      <button class="nav" data-go="firewall"><svg class="ic"><use href="#i-shield-ok"/></svg><span>Bloqueio de rede</span></button>
+      <button class="nav" data-go="ajustes"><svg class="ic"><use href="#i-gear"/></svg><span>Ajustes</span><i class="dot" id="aj_dot" title="Alterações não salvas" hidden></i></button>
     </nav>
     <div class="rail-foot">
       <button class="nav" id="theme" title="Alternar tema claro e escuro"><svg class="ic" id="theme-ic"><use href="#i-sun"/></svg><span id="theme-tx">Tema claro</span></button>
-      <div class="sign">Criado por <b>Rick-Dev-Br</b><br>© 2026</div>
+      <div class="sign">Criado por <b>Rick-Dev-Br</b><br><span id="ver"></span> · © 2026</div>
     </div>
   </aside>
 
+  <div class="dir">
+  <div class="janela" data-tauri-drag-region>
+    <button tabindex="-1" data-janela="minimize" title="Minimizar" aria-label="Minimizar"><svg viewBox="0 0 11 11"><path d="M.5 5.5h10"/></svg></button>
+    <button tabindex="-1" data-janela="toggleMaximize" title="Maximizar ou restaurar" aria-label="Maximizar ou restaurar"><svg viewBox="0 0 11 11"><path d="M1 1h9v9H1z"/></svg></button>
+    <button tabindex="-1" data-janela="close" title="Fechar (o Elefante continua na bandeja)" aria-label="Fechar"><svg viewBox="0 0 11 11"><path d="m1 1 9 9M10 1 1 10"/></svg></button>
+  </div>
   <main>
-    <div class="top">
-      <h1 id="title">Painel</h1>
+    <div class="top" id="topo">
+      <div><h1 id="title">Painel</h1><p id="subtitulo"></p></div>
       <span class="pill" id="summary" data-s="none"><i class="d"></i><span id="summary-tx">…</span></span>
-      <button class="btn primary" id="all"><svg class="ic sm"><use href="#i-power"/></svg><span id="all-tx">Iniciar tudo</span></button>
+      <button class="btn primary" id="all"><svg class="ic sm cheio"><use href="#i-play"/></svg><span id="all-tx">Iniciar ambiente</span></button>
     </div>
 
     <div class="banner" id="vc" hidden>
@@ -317,15 +343,15 @@
       <div class="grow" id="bloqueio_tx"></div>
       <button class="btn small" id="bloqueio_bt"></button>
     </div>
-    <div class="banner" id="atualizacao" hidden>
+    <div class="banner novo" id="atualizacao" hidden>
       <svg class="ic"><use href="#i-download"/></svg>
       <div id="atualizacao_tx"></div>
     </div>
-    <div class="banner" id="php_patch" hidden>
+    <div class="banner novo" id="php_patch" hidden>
       <svg class="ic"><use href="#i-download"/></svg>
       <div id="php_patch_tx"></div>
     </div>
-    <div class="banner" id="atualizacoes" hidden>
+    <div class="banner novo" id="atualizacoes" hidden>
       <svg class="ic"><use href="#i-download"/></svg>
       <div class="grow" id="atualizacoes_tx"></div>
       <button class="btn icon" id="atualizacoes_x" title="Esconder até abrir o Elefante de novo" aria-label="Esconder as versões novas"><svg class="ic sm"><use href="#i-x"/></svg></button>
@@ -333,33 +359,35 @@
 
     <!-- ===== PAINEL ===== -->
     <section class="view" id="v-painel">
-      <div class="painel">
-        <section><h2>Servidores</h2><div class="group">
-        <div class="row-i" id="s-apache"><div class="ico-tile"><svg class="ic"><use href="#i-globe"/></svg><i class="st"></i></div><div class="grow"><b>Apache</b><small id="p-apache">…</small></div><button class="switch" role="switch" aria-checked="false" aria-label="Apache" data-svc="apache"></button></div>
-        <div class="row-i" id="s-nginx"><div class="ico-tile"><svg class="ic"><use href="#i-globe"/></svg><i class="st"></i></div><div class="grow"><b>Nginx</b><small id="p-nginx">…</small></div><button class="switch" role="switch" aria-checked="false" aria-label="Nginx" data-svc="nginx"></button></div>
-        <div class="row-i" id="s-mailpit"><div class="ico-tile"><svg class="ic"><use href="#i-mail"/></svg><i class="st"></i></div><div class="grow"><b>Mailpit</b><small id="p-mailpit">…</small></div><button class="switch" role="switch" aria-checked="false" aria-label="Mailpit" data-svc="mailpit"></button></div>
-        </div></section>
-        <section><h2>Bancos e cache</h2><div class="group">
-        <div class="row-i" id="s-mysql"><div class="ico-tile"><svg class="ic"><use href="#i-db"/></svg><i class="st"></i></div><div class="grow"><b>MariaDB</b><small id="p-mysql">…</small></div><button class="switch" role="switch" aria-checked="false" aria-label="MariaDB" data-svc="mysql"></button></div>
-        <div class="row-i" id="s-postgres"><div class="ico-tile"><svg class="ic"><use href="#i-db"/></svg><i class="st"></i></div><div class="grow"><b>PostgreSQL</b><small id="p-postgres">…</small></div><button class="switch" role="switch" aria-checked="false" aria-label="PostgreSQL" data-svc="postgres"></button></div>
-        <div class="row-i" id="s-redis"><div class="ico-tile"><svg class="ic"><use href="#i-layers"/></svg><i class="st"></i></div><div class="grow"><b>Redis</b><small id="p-redis">…</small></div><button class="switch" role="switch" aria-checked="false" aria-label="Redis" data-svc="redis"></button></div>
-        <div class="row-i" id="s-memcached"><div class="ico-tile"><svg class="ic"><use href="#i-box"/></svg><i class="st"></i></div><div class="grow"><b>Memcached</b><small id="p-memcached">…</small></div><button class="switch" role="switch" aria-checked="false" aria-label="Memcached" data-svc="memcached"></button></div>
-        </div></section>
-        <section class="larga"><h2>Linguagens</h2><div class="group">
-        <div class="row-i" id="s-php"><div class="ico-tile"><svg class="ic"><use href="#i-box"/></svg></div><div class="grow"><b title="Usado pelo servidor web, pelo terminal e pelos processos">PHP</b><select class="field php-ver" id="php_ver" aria-label="Versão do PHP"></select></div></div>
-        <div class="row-i"><div class="ico-tile"><svg class="ic"><use href="#i-code"/></svg></div><div class="grow"><b title="Usado no terminal, nos processos e no PATH">Node.js</b><select class="field" id="node_ver" aria-label="Versão do Node.js"></select></div><button class="btn icon" data-baixar-versao="node" title="Baixar outra versão do Node.js" aria-label="Baixar outra versão do Node.js"><svg class="ic"><use href="#i-download"/></svg></button></div>
-        <div class="row-i"><div class="ico-tile"><svg class="ic"><use href="#i-code"/></svg></div><div class="grow"><b title="Usado no terminal, nos processos e no PATH">Python</b><select class="field" id="python_ver" aria-label="Versão do Python"></select></div><button class="btn icon" data-baixar-versao="python" title="Baixar outra versão do Python" aria-label="Baixar outra versão do Python"><svg class="ic"><use href="#i-download"/></svg></button></div>
-        <div class="row-i xd-row"><div class="ico-tile"><svg class="ic"><use href="#i-code"/></svg><i class="st"></i></div><div class="grow"><b>Xdebug</b><small class="xd-tx">…</small></div><button class="switch" role="switch" aria-checked="false" aria-label="Xdebug" data-xdebug></button></div>
-        </div></section>
+      <h2>Servidores</h2>
+      <div class="svcs">
+          <div class="svc" id="s-apache"><svg class="mc" aria-hidden="true"><use href="#m-apache"/></svg><div class="grow"><b>Apache</b><small><i class="st"></i><span id="p-apache">…</span></small></div><button class="switch" role="switch" aria-checked="false" aria-label="Apache" data-svc="apache"></button></div>
+          <div class="svc" id="s-nginx"><svg class="mc" aria-hidden="true"><use href="#m-nginx"/></svg><div class="grow"><b>Nginx</b><small><i class="st"></i><span id="p-nginx">…</span></small></div><button class="switch" role="switch" aria-checked="false" aria-label="Nginx" data-svc="nginx"></button></div>
+          <div class="svc" id="s-mailpit"><svg class="mc ic" aria-hidden="true"><use href="#i-mail"/></svg><div class="grow"><b>Mailpit</b><small><i class="st"></i><span id="p-mailpit">…</span></small></div><button class="switch" role="switch" aria-checked="false" aria-label="Mailpit" data-svc="mailpit"></button></div>
       </div>
-
+      <h2>Bancos e cache</h2>
+      <div class="svcs q4">
+          <div class="svc" id="s-mysql"><svg class="mc" aria-hidden="true"><use href="#m-mariadb"/></svg><div class="grow"><b>MariaDB</b><small><i class="st"></i><span id="p-mysql">…</span></small></div><button class="switch" role="switch" aria-checked="false" aria-label="MariaDB" data-svc="mysql"></button></div>
+          <div class="svc" id="s-postgres"><svg class="mc" aria-hidden="true"><use href="#m-postgresql"/></svg><div class="grow"><b>PostgreSQL</b><small><i class="st"></i><span id="p-postgres">…</span></small></div><button class="switch" role="switch" aria-checked="false" aria-label="PostgreSQL" data-svc="postgres"></button></div>
+          <div class="svc" id="s-redis"><svg class="mc" aria-hidden="true"><use href="#m-redis"/></svg><div class="grow"><b>Redis</b><small><i class="st"></i><span id="p-redis">…</span></small></div><button class="switch" role="switch" aria-checked="false" aria-label="Redis" data-svc="redis"></button></div>
+          <div class="svc" id="s-memcached"><svg class="mc" aria-hidden="true"><use href="#m-memcached"/></svg><div class="grow"><b>Memcached</b><small><i class="st"></i><span id="p-memcached">…</span></small></div><button class="switch" role="switch" aria-checked="false" aria-label="Memcached" data-svc="memcached"></button></div>
+      </div>
+      <h2>Linguagens</h2>
+      <div class="langs" id="langs">
+          <div><div class="lb"><label for="php_ver">Versão do PHP</label></div><select class="field php-ver" id="php_ver"></select></div>
+          <div><div class="lb"><label for="node_ver">Versão do Node.js</label><button class="btn icon" data-baixar-versao="node" title="Baixar outra versão do Node.js" aria-label="Baixar outra versão do Node.js"><svg class="ic sm"><use href="#i-download"/></svg></button></div><select class="field" id="node_ver"></select></div>
+          <div><div class="lb"><label for="python_ver">Versão do Python</label><button class="btn icon" data-baixar-versao="python" title="Baixar outra versão do Python" aria-label="Baixar outra versão do Python"><svg class="ic sm"><use href="#i-download"/></svg></button></div><select class="field" id="python_ver"></select></div>
+      </div>
+      <hr class="risco">
       <h2>Atalhos</h2>
       <div class="tiles">
-        <button class="tile" id="web"><svg class="ic"><use href="#i-globe"/></svg>Web</button>
-        <button class="tile" id="db"><svg class="ic"><use href="#i-db"/></svg>Banco de dados</button>
-        <button class="tile" id="mail"><svg class="ic"><use href="#i-mail"/></svg>E-mails</button>
-        <button class="tile" id="term"><svg class="ic"><use href="#i-term"/></svg>Terminal</button>
-        <button class="tile" id="www"><svg class="ic"><use href="#i-folder"/></svg>Pasta dos sites</button>
+        <button class="tile" id="www"><svg class="ic"><use href="#i-folder"/></svg>Abrir pasta dos sites</button>
+        <button class="tile" id="term"><svg class="ic"><use href="#i-term-q"/></svg>Abrir terminal</button>
+        <button class="tile" data-ir="sites"><svg class="ic"><use href="#i-window"/></svg>Gerenciar sites</button>
+        <button class="tile" data-ir="bancos"><svg class="ic"><use href="#i-db"/></svg>Gerenciar bancos</button>
+        <button class="tile" id="mail"><svg class="ic"><use href="#i-mail"/></svg>Abrir e-mails</button>
+        <button class="tile" id="web"><svg class="ic"><use href="#i-globe"/></svg>Abrir localhost</button>
+        <button class="tile" id="db"><svg class="ic"><use href="#i-db"/></svg>Abrir HeidiSQL</button>
         <button class="tile" id="diag_bt" title="Confere portas, Visual C++, versões, hosts, PATH e certificado"><svg class="ic"><use href="#i-activity"/></svg>Diagnóstico</button>
       </div>
       <div class="group abre" id="diag" hidden style="margin-top:14px"></div>
@@ -390,7 +418,7 @@
         <button class="btn" id="hosts" hidden><svg class="ic sm"><use href="#i-globe"/></svg><span id="hosts_tx"></span></button>
         <button class="btn" id="ssl" hidden></button>
         <button class="btn" id="proxy_novo" title="Endereço .lvh.me para um servidor de desenvolvimento (Vite, Next, Node)"><svg class="ic sm"><use href="#i-plus"/></svg>Novo proxy</button>
-        <button class="btn" id="reload"><svg class="ic sm"><use href="#i-refresh"/></svg>Recarregar</button>
+        <button class="btn icon" id="reload" title="Recarregar a lista de sites" aria-label="Recarregar a lista de sites"><svg class="ic"><use href="#i-refresh"/></svg></button>
       </div>
       <div class="banner" id="share_bn" hidden>
         <svg class="ic"><use href="#i-globe"/></svg>
@@ -442,14 +470,13 @@
 
     <!-- ===== PROCESSOS ===== -->
     <section class="view" id="v-processos">
-      <p class="sub">Comandos que você liga e desliga por projeto, como <code style="font-family:var(--mono)">php artisan serve</code> ou <code style="font-family:var(--mono)">npm run dev</code>.</p>
       <div class="group" id="procs"></div>
       <h2>Novo processo</h2>
       <form class="form-grid" id="newproc" autocomplete="off">
         <label for="pr_name">Nome</label><input class="field" id="pr_name" placeholder="API Laravel…" required>
         <label for="pr_cmd">Comando</label><input class="field" id="pr_cmd" list="pr_cmds" placeholder="php artisan serve --port=8000…" spellcheck="false" required>
         <label for="pr_cwd">Pasta</label><input class="field" id="pr_cwd" list="pr_dirs" placeholder="C:\elefante\www\meu-projeto…" spellcheck="false" required>
-        <span></span><label class="check"><input type="checkbox" id="pr_auto"> Sobe com “Iniciar tudo”, depois dos serviços</label>
+        <span></span><label class="check"><input type="checkbox" id="pr_auto"> Sobe com “Iniciar ambiente”, depois dos serviços</label>
         <span></span><div><button class="btn primary" id="pr_add"><svg class="ic sm"><use href="#i-plus"/></svg>Adicionar processo</button></div>
       </form>
       <datalist id="pr_cmds"><option value="php artisan serve --port=8000"><option value="php artisan queue:work"><option value="php artisan schedule:work"><option value="npm run dev"><option value="npm run build"></datalist>
@@ -531,8 +558,8 @@
       </div>
       <h2>Serviços e portas</h2>
       <div class="svc-grid" id="svcs"></div>
-      <p class="sub" style="margin:10px 0 0">Marcados sobem com “Iniciar tudo”. Apache e Nginx podem rodar juntos, cada um nas suas portas; os links dos sites usam as do Apache, ou as do Nginx quando só ele está marcado.<br>
-        127.0.0.1 abre só neste computador. 0.0.0.0 abre também para outros aparelhos da sua rede: na primeira vez o Windows pergunta se libera no Firewall, e do celular o site abre pelo IP mostrado no Painel (os endereços .lvh.me só funcionam aqui). MariaDB, Redis e Memcached vêm sem senha: deixe os três em 127.0.0.1, a não ser numa rede de confiança. O PostgreSQL também vem sem senha, mas só aceita conexões deste PC até você liberar outros endereços no pg_hba.conf da pasta de dados dele. Na rede, os sites não listam arquivos nem servem .env e .git, e a tela do Mailpit continua só neste PC (vai para a rede só o envio de e-mail).</p>
+      <p class="sub" style="margin:10px 0 0">Marcados sobem com “Iniciar ambiente”. Apache e Nginx podem rodar juntos, cada um nas suas portas; os links dos sites usam as do Apache, ou as do Nginx quando só ele está marcado.<br>
+        127.0.0.1 abre só neste computador. 0.0.0.0 abre também para outros aparelhos da sua rede: na primeira vez o Windows pergunta se libera no Firewall, e do celular o site abre pelo IP que aparece ao passar o mouse no serviço, no Painel (os endereços .lvh.me só funcionam aqui). MariaDB, Redis e Memcached vêm sem senha: deixe os três em 127.0.0.1, a não ser numa rede de confiança. O PostgreSQL também vem sem senha, mas só aceita conexões deste PC até você liberar outros endereços no pg_hba.conf da pasta de dados dele. Na rede, os sites não listam arquivos nem servem .env e .git, e a tela do Mailpit continua só neste PC (vai para a rede só o envio de e-mail).</p>
       <h2>Comportamento</h2>
       <div class="form-grid">
         <span>HTTPS</span><label class="check"><input type="checkbox" id="p_ssl"> Sites também em https://</label>
@@ -579,6 +606,7 @@
       </div>
     </section>
   </main>
+  </div>
 </div>
 <div id="toasts" aria-live="polite"></div>
 
@@ -653,11 +681,14 @@ function fail(e, t = null, registrar = true) {
 
 /* ---------- navegação ---------- */
 const TITULOS = { painel: 'Painel', sites: 'Sites', php: 'PHP', bancos: 'Bancos de dados', processos: 'Processos', logs: 'Logs', firewall: 'Bloqueio de rede', ajustes: 'Ajustes' };
+const SUBTITULOS = { painel: 'Gerencie os serviços e o ambiente de desenvolvimento local.', sites: 'Abra, configure e compartilhe os seus projetos.', php: 'Versão ativa, limites, extensões e outras versões.', bancos: 'Bancos do MariaDB, backups e importação.', processos: 'Comandos de cada projeto, como php artisan serve ou npm run dev.', logs: 'O que cada serviço e projeto registrou.', firewall: 'Corte a rede de um programa por um tempo ou até você desligar.', ajustes: 'Pastas, serviços, portas e componentes do Elefante.' };
+// o botão de iniciar fica ao lado das linguagens no Painel e no topo das outras telas
+function cabecalho(v) { $('title').textContent = TITULOS[v]; $('subtitulo').textContent = SUBTITULOS[v]; $(v === 'painel' ? 'langs' : 'topo').append($('all')); }
 function go(v) {
   const sai = $('v-' + document.body.dataset.view), entra = $('v-' + v);
   entra.classList.remove('saindo');
   if (sai !== entra) { sai.style.top = sai.offsetTop + 'px'; sai.classList.add('saindo'); setTimeout(() => sai.classList.remove('saindo'), 140); }
-  document.body.dataset.view = v; $('title').textContent = TITULOS[v];
+  document.body.dataset.view = v; cabecalho(v);
   $$('.nav[data-go]').forEach((b) => { if (b.dataset.go === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   entra.style.animation = 'none'; void entra.offsetWidth; entra.style.animation = '';
   if (v === 'sites') { renderSites(true); loadSitesInfo(); } if (v === 'bancos') loadDbs(); if (v === 'processos') loadProcs(); if (v === 'logs') abrirLogs().catch(fail); if (v === 'firewall') loadFw().catch(fail); if (v === 'ajustes') { loadPrefs().catch(fail); loadComps().catch(fail); } if (v === 'php') { loadPhp().catch(fail); loadPhpPainel().catch(fail); } if (v === 'painel') loadPhpPainel().catch(fail);
@@ -666,6 +697,9 @@ $$('.nav[data-go]').forEach((b) => {
   b.title = TITULOS[b.dataset.go]; // na janela estreita sobra só o ícone
   b.addEventListener('click', () => go(b.dataset.go));
 });
+
+cabecalho('painel');
+$$('[data-janela]').forEach((b) => { b.onclick = () => window.__TAURI__.window.getCurrentWindow()[b.dataset.janela]().catch(fail); });
 
 /* ---------- tema ---------- */
 function setTheme(t, salvar = true) {
@@ -686,7 +720,7 @@ function enderecos(s, svc) {
   const ip = (e) => e.slice(0, e.lastIndexOf(':')), naRede = l.map((e) => (e.startsWith('0.0.0.0:') && s.ip_rede ? s.ip_rede + e.slice(7) : e));
   return naRede.map((e, i) => (i && ip(e) === ip(naRede[i - 1]) ? e.slice(ip(e).length + 1) : e)).join(' · ') + (rede ? ' · aberto na rede local' : '');
 }
-// forcar: atualiza mesmo com uma ação segurando o refresh (o "Iniciar tudo" pinta cada linha quando o serviço sobe)
+// forcar: atualiza mesmo com uma ação segurando o refresh (o "Iniciar ambiente" pinta cada linha quando o serviço sobe)
 async function refresh(forcar = false) {
   if (busy && !forcar) return;
   const s = cur = await invoke('status');
@@ -694,14 +728,15 @@ async function refresh(forcar = false) {
   $('summary').dataset.s = on === 0 ? 'none' : on === lista.length ? 'all' : 'some';
   $('summary-tx').textContent = on === 0 ? 'Tudo parado' : on === lista.length ? 'Tudo no ar' : `${on} de ${lista.length} no ar`;
   const tudo = tudoNoAr(s);
-  $('all-tx').textContent = tudo ? 'Parar tudo' : 'Iniciar tudo';
+  $('all-tx').textContent = tudo ? 'Parar ambiente' : 'Iniciar ambiente'; $('all').querySelector('use').setAttribute('href', tudo ? '#i-stop' : '#i-play');
   $('all').classList.toggle('primary', !tudo); $('all').classList.toggle('danger', tudo); // laranja = ação principal; parar = perigo
   for (const svc of SERVICOS) {
     const row = $('s-' + svc), sw = row.querySelector('.switch'), ligado = !!s[svc];
     const falta = (svc === 'mailpit' && !s.mailpit_ok) || (svc === 'redis' && !s.redis_ok) || (svc === 'memcached' && !s.memcached_ok) || (svc === 'postgres' && !s.postgres_ok);
     row.classList.toggle('on', ligado); sw.setAttribute('aria-checked', ligado); sw.disabled = falta;
-    $('p-' + svc).title = falta ? `Procurado em bin\\${svc === 'postgres' ? 'postgresql' : svc}` : '';
-    $('p-' + svc).textContent = falta ? 'instale em Ajustes → Componentes' : `${ligado ? 'rodando' : 'parado'} · ${enderecos(s, svc)}`;
+    const ender = enderecos(s, svc); row.classList.toggle('falta', falta);
+    row.title = falta ? `Instale em Ajustes → Componentes. Procurado em bin\\${svc === 'postgres' ? 'postgresql' : svc}` : ender;
+    $('p-' + svc).textContent = falta ? 'Não instalado' : !ligado ? 'Parado' : ender.includes('rede local') ? 'Ativo na rede' : 'Ativo';
   }
   $$('.xd-row').forEach((r) => r.classList.toggle('on', s.xdebug)); $$('[data-xdebug]').forEach((x) => x.setAttribute('aria-checked', s.xdebug));
   $$('.xd-tx').forEach((x) => { x.textContent = s.xdebug ? 'ligado · porta 9003 · use ?XDEBUG_SESSION_START=1' : 'desligado'; });
@@ -745,7 +780,7 @@ async function acao(el, fn, { aviso = '', pausa = false } = {}) {
 async function cadaServico(cmd, svcs) {
   let falhas = 0;
   for (const svc of svcs) {
-    $('p-' + svc).textContent = cmd === 'stop' ? 'parando…' : 'iniciando…';
+    $('p-' + svc).textContent = cmd === 'stop' ? 'Parando…' : 'Iniciando…';
     try { await invoke(cmd, { svc }); } catch (e) { falhas++; fail(`${$('s-' + svc).querySelector('b').textContent}: ${e}`); }
     await refresh(true);
   }
@@ -780,7 +815,7 @@ document.addEventListener('click', async (ev) => {
     }
     else if (t.matches('.switch')) {
       const svc = t.dataset.svc, ligado = t.getAttribute('aria-checked') === 'true';
-      $('p-' + svc).textContent = ligado ? 'parando…' : 'iniciando…';
+      $('p-' + svc).textContent = ligado ? 'Parando…' : 'Iniciando…';
       await acao(t, () => invoke(ligado ? 'stop' : 'start', { svc }), { pausa: true });
     }
     else if (t.id === 'all') await acao(t, iniciarOuPararTudo, { pausa: true });
@@ -793,6 +828,7 @@ document.addEventListener('click', async (ev) => {
     else if (t.id === 'reload') await acao(t, async () => { await invoke('reload_sites'); return 'Sites recarregados.'; });
     else if (t.id === 'ssl') { await acao(t, async () => { await invoke('trust_ca'); return 'Certificado instalado. Reabra o navegador.'; }); checkTrust(); }
     else if (t.id === 'hosts') { await acao(t, () => invoke('hosts_completar'), { aviso: 'Confirme o pedido de administrador do Windows…' }); checkHosts(); }
+    else if (t.dataset.ir) go(t.dataset.ir);
     else if (t.id === 'cfg_ruim_bt') go('ajustes');
     else if (t.id === 'bloqueio_bt') { if (cur.bloqueio && cur.bloqueio.simulacao) await acao(t, () => invoke('fw_liberar')); else go('firewall'); }
     else if (t.id === 'atualizacoes_x') { atualEscondido = true; $('atualizacoes').hidden = true; }
@@ -940,7 +976,7 @@ $('comps').addEventListener('click', async (ev) => {
 async function loadProcs() {
   const list = await carregando($('procs'), () => invoke('procs_list')); $('c-procs').textContent = list.length;
   $('procs').innerHTML = list.length ? list.map((p) => `<div class="row-i ${p.running ? 'on' : ''}"><div class="ico-tile">${ic('activity')}<i class="st"></i></div><div class="grow"><b>${esc(p.name)}</b><small title="${esc(p.cwd)}">${esc(p.cmd)} — ${esc(p.cwd)}</small></div>` +
-    `<label class="check" title="Sobe com “Iniciar tudo”, depois dos serviços"><input type="checkbox" data-pauto data-id="${p.id}" ${p.autorun ? 'checked' : ''}> Iniciar tudo</label>` +
+    `<label class="check" title="Sobe com “Iniciar ambiente”, depois dos serviços"><input type="checkbox" data-pauto data-id="${p.id}" ${p.autorun ? 'checked' : ''}> Iniciar com o ambiente</label>` +
     `<button class="btn small ${p.running ? 'danger' : ''}" data-pact="${p.running ? 'stop' : 'start'}" data-id="${p.id}">${ic(p.running ? 'stop' : 'play', 'sm')}${p.running ? 'Parar' : 'Iniciar'}</button>` +
     `<button class="btn icon" data-pact="log" data-id="${p.id}" title="Ver log" aria-label="Ver log">${ic('log')}</button><button class="btn icon" data-pact="del" data-id="${p.id}" title="Excluir" aria-label="Excluir">${ic('trash')}</button></div>`).join('')
     : `<div class="empty">${ic('activity')}<div>Nenhum processo ainda. Cadastre um abaixo (ex.: php artisan serve).</div></div>`;
@@ -1229,11 +1265,15 @@ $('p_win').addEventListener('change', async () => {
   try { await invoke('set_autostart', { on: $('p_win').checked }); toast($('p_win').checked ? 'O Elefante vai abrir com o Windows.' : 'O Elefante não abre mais com o Windows.', 'ok'); }
   catch (e) { fail(e); $('p_win').checked = !$('p_win').checked; }
 });
-$('saveprefs').addEventListener('click', (e) => {
-  const cfg = lerAjustes();
+$('saveprefs').addEventListener('click', async (e) => {
+  const b = e.currentTarget, cfg = lerAjustes();
   // fora de 1 a 65535 nem chega ao Elefante como porta: avisa aqui, com o que fazer
   if (SVC_PORTAS.some(([, , portas]) => portas.some((p) => !Number.isInteger(cfg[p]) || cfg[p] < 1 || cfg[p] > 65535))) return toast('As portas vão de 1 a 65535. Confira as de Serviços e portas e salve de novo.', 'err');
-  acao(e.currentTarget, async () => {
+  // a pasta de dados é uma só: aberta por outra série, pode não servir mais na de antes
+  const serie = (pasta) => (/\d+\.\d+/.exec(pasta) || [''])[0], [de, para] = [serie((JSON.parse(ajustesSalvos) || cfg).mysql), serie(cfg.mysql)];
+  if (de !== para && !(await pedirConfirmacao((f) => { f.classList.add('solto'); b.parentElement.before(f); },
+    { rotulo: `Trocar o MariaDB ${de} pelo ${para}? Depois que o ${para} abrir os seus bancos, o ${de} pode não abrir mais. Antes de trocar, use Backup de todos, em Bancos de dados.`, botao: 'Trocar e salvar', perigo: true }))) return;
+  acao(b, async () => {
     await invoke('save_config', { cfg: { ...cfg, php: cur.php } }); // o PHP ativo continua o que está (ele troca na hora, fora daqui)
     ajustesSalvos = JSON.stringify(cfg); marcarSujo();
     if (!ligados().length) return 'Salvo.';
@@ -1243,11 +1283,20 @@ $('saveprefs').addEventListener('click', (e) => {
 
 /* ---------- PHP ---------- */
 // os dois seletores do PHP ativo: o do Painel e o da tela PHP
+// "php-8.4.28-nts-Win32-vs17-x64" vira "PHP 8.4.28 NTS". Duas pastas com o mesmo nome curto ficam com o nome inteiro.
+function nomesCurtos(id, nome) {
+  const ops = [...$(id).options].filter((o) => /\d+\.\d+/.test(o.value));
+  const curto = (o) => `${nome} ${o.value.match(/\d+(\.\d+)+/)[0]}${/-nts-/i.test(o.value) ? ' NTS' : ''}`, todos = ops.map(curto);
+  ops.forEach((o, i) => { if (todos.filter((x) => x === todos[i]).length === 1) o.textContent = todos[i]; });
+  $(id).title = $(id).value;
+}
 async function loadPhpPainel() {
   if (!cur) return;
   const v = await invoke('versoes');
   $$('.php-ver').forEach((s) => opcoesDeVersao(s.id, v.php, cur.php));
-  for (const q of ['node', 'python']) { opcoesDeVersao(q + '_ver', v[q], cur[q]); $(q + '_ver').hidden = !v[q].length; }
+  for (const q of ['node', 'python']) opcoesDeVersao(q + '_ver', v[q], cur[q]);
+  for (const q of ['php', 'node', 'python']) { $(q + '_ver').disabled = !v[q].length; if (!v[q].length) $(q + '_ver').innerHTML = '<option value="">Não instalado</option>'; }
+  nomesCurtos('php_ver', 'PHP'); nomesCurtos('node_ver', 'Node.js'); nomesCurtos('python_ver', 'Python');
 }
 ['node', 'python'].forEach((q) => $(q + '_ver').addEventListener('change', () => {
   const sel = $(q + '_ver');
@@ -1256,14 +1305,14 @@ async function loadPhpPainel() {
     catch (err) { sel.value = cur[q]; throw err; }
   });
 }));
-// Lista oficial de versões, escolha na linha (abaixo do Node ou do Python no Painel) e download.
+// Lista oficial de versões, escolha na linha (abaixo das linguagens no Painel) e download.
 async function baixarVersao(b, qual) {
   let l = null;
   await acao(b, async () => { l = await invoke('versoes_disponiveis', { qual }); });
   if (!l) return;
   const livre = l.find((v) => !v.instalada);
   if (!livre) return toast('As versões da lista já estão instaladas. Escolha uma no seletor ao lado.', 'info');
-  const pasta = await pedirTexto((f) => b.closest('.row-i').after(f), {
+  const pasta = await pedirTexto((f) => { f.classList.add('solto'); $('langs').after(f); }, {
     rotulo: `Baixar o ${qual === 'node' ? 'Node.js' : 'Python'}`, botao: 'Baixar', valor: livre.pasta,
     opcoes: l.map((v) => [v.pasta, v.rotulo + (v.instalada ? ' · instalada' : ''), v.instalada]),
   });

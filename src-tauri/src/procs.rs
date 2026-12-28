@@ -9,7 +9,7 @@ pub struct Proc {
     pub cmd: String,
     pub cwd: String,
     #[serde(default)] // procs.json de antes deste campo: nenhum sobe sozinho
-    pub autorun: bool, // sobe com o "Iniciar tudo" (e ao abrir, com "Iniciar os serviços sozinho"), depois dos serviços
+    pub autorun: bool, // sobe com o "Iniciar ambiente" (e ao abrir, com "Iniciar os serviços sozinho"), depois dos serviços
 }
 
 #[derive(Serialize)]
@@ -47,7 +47,7 @@ pub fn is_running(st: &App, id: &str) -> bool {
 
 // O texto é de um comando que já terminou bem (um build rápido): sem ele, a tela não mostraria que rodou.
 pub fn start_proc(st: &App, id: &str) -> Result<Option<String>, String> {
-    // a abertura e o "Iniciar tudo" podem pedir juntos: o 2º subiria outro igual, que o Parar não alcança
+    // a abertura e o "Iniciar ambiente" podem pedir juntos: o 2º subiria outro igual, que o Parar não alcança
     if !st.iniciando.lock().unwrap().insert(key(id)) {
         return Ok(None);
     }
@@ -142,13 +142,13 @@ pub fn proc_autorun(st: State<App>, id: String, on: bool) -> Result<(), String> 
     save(&st.home, &v)
 }
 
-// Botão "Iniciar tudo" do Painel: a tela sobe os serviços um por um e depois chama este.
+// Botão "Iniciar ambiente" do Painel: a tela sobe os serviços um por um e depois chama este.
 #[tauri::command(async)]
 pub fn procs_iniciar_marcados(st: State<App>) -> Result<(), String> {
     start_autorun(&st)
 }
 
-// Botão "Parar tudo" do Painel: todos os processos, também os ligados à mão.
+// Botão "Parar ambiente" do Painel: todos os processos, também os ligados à mão.
 #[tauri::command(async)]
 pub fn procs_parar_todos(st: State<App>) {
     stop_all(&st)

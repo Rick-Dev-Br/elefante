@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/versão-1.2.0-6c5ce7">
+  <img src="https://img.shields.io/badge/versão-1.2.0-ff6a13">
   <img src="https://img.shields.io/badge/Windows-x64-0078d4?logo=windows">
   <img src="https://img.shields.io/badge/Tauri-2-24c8db?logo=tauri">
   <img src="https://img.shields.io/badge/Rust-2021-dea584?logo=rust">
@@ -25,7 +25,7 @@
 - **PHP por site** — cada site pode rodar numa versão do PHP diferente da ativa, no Apache e no Nginx, pelo botão **PHP do site**. O terminal e os processos do projeto usam a mesma versão.
 - **Proxy** — em **Sites → Novo proxy**, um endereço `.lvh.me` leva a um servidor de desenvolvimento (Vite, Next, Node), com o recarregar sozinho funcionando.
 - **Compartilhar na internet** — com o ngrok instalado em Componentes, o botão de cada site abre um link público para ele. Qualquer pessoa com o link acessa, até você desligar.
-- **Serviços e portas** — em Ajustes, cada serviço tem a sua porta, o endereço em que escuta e se sobe com **Iniciar tudo**.
+- **Serviços e portas** — em Ajustes, cada serviço tem a sua porta, o endereço em que escuta e se sobe com **Iniciar ambiente**.
 - **Redis** — opcional, baixado em Componentes (build do projeto redis-windows, conferida pelo sha256 publicado).
 - **Memcached e PostgreSQL** — opcionais, baixados em Componentes. O backup, a cópia e as outras ferramentas de banco do app são só do MariaDB.
 - **HTTPS local** — CA própria instalada no repositório do usuário (sem admin) e um certificado com todos os sites. Funciona no Chrome e no Edge.
@@ -42,7 +42,7 @@
 - **Adminer** — administra o banco pelo navegador, em `localhost/adminer`. Só abre neste PC, mesmo com o Apache ou o Nginx abertos na rede.
 - **Voltar a um ponto** — um backup pode voltar por cima do próprio banco. O estado de agora é salvo antes, e volta sozinho se o backup não entrar inteiro.
 - **Raio-X das consultas** — grava o que o site manda para o MariaDB e aponta as consultas repetidas e as que leem linhas demais. O arquivo da gravação é apagado no fim.
-- **Comparar dois bancos** — monta o SQL que deixa as tabelas de um iguais às do outro. Só mostra: o que apagaria dados vem comentado, e quem roda é você.
+- **Comparar dois bancos** — monta o SQL que deixa as tabelas de um iguais às do outro. Só mostra: o que apagaria tabela ou coluna vem comentado, a troca de tipo que pode cortar dados vem com um aviso, e quem roda é você.
 - **Logs ao vivo** — servidor web, PHP, MariaDB, Mailpit, processos e o `laravel.log` de cada projeto, com filtro, execução anterior e botão de limpar. Dá para registrar as consultas do MariaDB (só as lentas ou todas) sem instalar nada no projeto.
 - **Aviso de queda** — se um serviço ou processo para sozinho, a janela abre com o aviso e o fim do log.
 - **E-mails de teste** — Mailpit em `http://localhost:8025` (SMTP na porta `1025`; as duas mudam em Ajustes).
@@ -53,7 +53,7 @@
 - **Simular sem internet** — corta a rede do PHP, do Node ou do Python por um tempo, inteira, só a internet ou só um endereço, com um aviso no topo enquanto durar. Também há regras fixas por executável. Veja abaixo.
 - **Pastas de outra instalação** — em Ajustes, a pasta bin e a pasta dos sites podem apontar para outra instalação organizada do mesmo jeito (`bin\<programa>\<versão>`). Na primeira execução o Elefante usa sempre as pastas dele, em `C:\elefante`.
 
-Por padrão tudo escuta só em `127.0.0.1`: nada fica exposto para a rede, e o app não envia dados para nenhum servidor. Para testar no celular, mude o endereço de um serviço para `0.0.0.0` em **Ajustes → Serviços e portas**: o Painel mostra o IP deste PC na rede (os endereços `.lvh.me` só abrem no próprio PC).
+Por padrão tudo escuta só em `127.0.0.1`: nada fica exposto para a rede, e o app não envia dados para nenhum servidor. Para testar no celular, mude o endereço de um serviço para `0.0.0.0` em **Ajustes → Serviços e portas**: o Painel mostra o IP deste PC na rede ao passar o mouse no serviço (os endereços `.lvh.me` só abrem no próprio PC).
 
 ## 💻 Requisitos
 
@@ -68,7 +68,7 @@ Por padrão tudo escuta só em `127.0.0.1`: nada fica exposto para a rede, e o a
    O instalador não é assinado, então o Windows pode mostrar "O Windows protegeu o computador": clique em **Mais informações → Executar assim mesmo**.
 2. Se o app avisar, instale o [Visual C++ 2015–2022 (x64)](https://aka.ms/vs/17/release/vc_redist.x64.exe) e reabra o Elefante.
 3. Em **Preferências → Componentes**, instale **Apache** (ou Nginx), **PHP** e **MariaDB**. Composer, HeidiSQL e Mailpit são opcionais.
-4. Clique em **Iniciar tudo**.
+4. Clique em **Iniciar ambiente**.
 5. Crie uma pasta em `C:\elefante\www` (ex.: `meusite`) e abra `http://meusite.lvh.me`.
 6. Para usar HTTPS, clique em **Confiar no HTTPS** e confirme o aviso do Windows.
 
@@ -161,7 +161,7 @@ Na primeira execução é criado um `config.json` na pasta de dados do app (`%AP
 | `mysql_port` | `3306`             | Porta do MariaDB                       |
 | `redis_port` | `6379`             | Porta do Redis                         |
 | `mailpit_smtp_port` / `mailpit_web_port` | `1025` / `8025` | Portas do Mailpit  |
-| `iniciar`    | `["apache", "mysql", "mailpit"]` | Quem sobe com **Iniciar tudo** |
+| `iniciar`    | `["apache", "mysql", "mailpit"]` | Quem sobe com **Iniciar ambiente** |
 | `escuta`     | `{}`               | Endereço por serviço: `127.0.0.1` (padrão) ou `0.0.0.0` (rede local) |
 | `ssl`        | `true`             | Liga o HTTPS local                     |
 | `auto_start` | `false`            | Inicia os serviços ao abrir o app      |
