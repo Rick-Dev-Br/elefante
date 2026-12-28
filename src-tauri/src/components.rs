@@ -23,7 +23,7 @@ fn pkgs(c: &Cfg) -> Vec<Pkg> {
     let mut v = vec![
         com("2cd1f349b6705e43e784e876a233eeb1a859fa6b8abc693a91f87b35a368f7f9", pkg("apache", "Apache 2.4.66", 11, "bin/httpd.exe", "Apache24", b.join("apache").join(&c.apache),
             "https://www.apachelounge.com/download/VS17/binaries/httpd-2.4.66-251206-Win64-VS17.zip")),
-        com("d330ec78316846eb34635bd4f84f0faac78245127e07fab78448478a7ee2b1d6", pkg("php", "PHP 8.4.29", 34, "php8apache2_4.dll", "", b.join("php").join(&c.php),
+        com("d330ec78316846eb34635bd4f84f0faac78245127e07fab78448478a7ee2b1d6", pkg("php", "PHP 8.4.29", 34, "php.exe", "", b.join("php").join(&c.php),
             "https://windows.php.net/downloads/releases/archives/php-8.4.29-Win32-vs17-x64.zip")),
         // o nginx.org publica assinatura PGP, e não sha256: este é o do zip com a assinatura conferida
         com("db8c7a529f84c819702bd1c50926b27d961a48b4f72fc7c46b30314fc2bbfd7c", pkg("nginx", "Nginx 1.28.0", 2, "nginx.exe", "nginx-1.28.0", b.join("nginx").join(&c.nginx),
@@ -336,6 +336,19 @@ fn install_pkg(st: &App, c: &Cfg, p: &Pkg) -> Result<(), String> {
     }
 }
 
+// None = a pasta não tem php.ini. Um que existe e não abre é erro: seguir como vazio apagaria o que está nele.
+fn ler_php_ini(php: &Path) -> Result<Option<String>, String> {
+    let ini = php.join("php.ini");
+    match fs::read_to_string(&ini) {
+        Ok(txt) => Ok(Some(txt)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {
+            Err(format!("O php.ini tem acentos fora do UTF-8 e ficou como estava. Abra-o no Bloco de Notas, salve com a codificação UTF-8 e tente de novo: {}", fwd(&ini)))
+        }
+        Err(e) => Err(format!("O php.ini deste PHP ficou sem abrir ({e}). Confira o arquivo {}.", fwd(&ini))),
+    }
+}
+
 // php_<nome>.dll vai para ext\ e as outras DLLs (as bibliotecas que ela usa) ao lado do php.exe, onde o php e o
 // php-cgi as acham sozinhos; o Apache as acha pelo PATH (path_do_apache). Por fim, liga no php.ini.
 fn instalar_extensao(zip: &Path, php: &Path, nome: &str) -> Result<(), String> {
@@ -343,6 +356,7 @@ fn instalar_extensao(zip: &Path, php: &Path, nome: &str) -> Result<(), String> {
     if !zip.join(&dll).is_file() {
         return Err(format!("O zip da extensão {nome} veio diferente do esperado (faltou o {dll}). Baixe de novo mais tarde."));
     }
+    let txt = ler_php_ini(php)?.unwrap_or_default(); // antes das DLLs: com a dela na ext, a extensão já conta como instalada
     for e in fs::read_dir(zip).map_err(|e| e.to_string())?.flatten() {
         let n = e.file_name().to_string_lossy().to_string();
         if !n.to_ascii_lowercase().ends_with(".dll") {
@@ -351,9 +365,7 @@ fn instalar_extensao(zip: &Path, php: &Path, nome: &str) -> Result<(), String> {
         let destino = if n == dll { php.join("ext").join(&n) } else { php.join(&n) };
         fs::copy(e.path(), &destino).map_err(|err| format!("copiar {n}: {err}"))?;
     }
-    let ini = php.join("php.ini");
-    let txt = fs::read_to_string(&ini).unwrap_or_default();
-    fs::write(&ini, phpini::ligar_extensao(&txt, nome, true)).map_err(|e| e.to_string())
+    fs::write(php.join("php.ini"), phpini::ligar_extensao(&txt, nome, true)).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
@@ -856,16 +868,20 @@ fn patch_novo(atual: &str, lista: &[PhpDisponivel]) -> Option<PhpDisponivel> {
 }
 
 // Leva para a pasta nova o php.ini da antiga (extensões, limites, Xdebug), com o nome da pasta trocado nos caminhos,
-// e as DLLs que só a ext antiga tem (o Xdebug baixado): mesmo ramo e mesmo TS, então a DLL serve nas duas.
+// e as DLLs que só a antiga tem, na ext (o Xdebug baixado) e ao lado do php.exe (as bibliotecas do memcached): mesmo ramo
+// e mesmo TS, então a DLL serve nas duas.
 fn levar_config(antiga: &Path, nova: &Path) -> Result<(), String> {
     let nome = |p: &Path| p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    if let Ok(ini) = fs::read_to_string(antiga.join("php.ini")) {
+    if let Some(ini) = ler_php_ini(antiga)? {
         fs::write(nova.join("php.ini"), ini.replace(&nome(antiga), &nome(nova))).map_err(|e| e.to_string())?;
     }
-    for e in fs::read_dir(antiga.join("ext")).into_iter().flatten().flatten().filter(|e| e.path().is_file()) {
-        let destino = nova.join("ext").join(e.file_name());
+    let arquivos = |p: &Path| fs::read_dir(p).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_file()).collect::<Vec<_>>();
+    let da_ext = arquivos(&antiga.join("ext")).into_iter().map(|a| (a, nova.join("ext")));
+    let da_raiz = arquivos(antiga).into_iter().filter(|a| a.extension().is_some_and(|x| x.eq_ignore_ascii_case("dll"))).map(|a| (a, nova.to_path_buf()));
+    for (a, pasta) in da_ext.chain(da_raiz) {
+        let destino = pasta.join(a.file_name().unwrap_or_default());
         if !destino.exists() {
-            fs::copy(e.path(), &destino).map_err(|e| e.to_string())?;
+            fs::copy(&a, &destino).map_err(|e| e.to_string())?;
         }
     }
     Ok(())
@@ -1210,13 +1226,52 @@ extension=memcached
         fs::write(velha.join("ext/php_xdebug-3.5.3-8.4-ts-vs17-x86_64.dll"), "xdebug").unwrap();
         fs::write(velha.join("ext/php_gd.dll"), "velha").unwrap();
         fs::write(nova.join("ext/php_gd.dll"), "nova").unwrap();
+        for (p, f) in [(&velha, "libmemcached.dll"), (&velha, "php8ts.dll"), (&velha, "anotacoes.txt"), (&nova, "php8ts.dll")] {
+            fs::write(p.join(f), fwd(p)).unwrap();
+        }
 
         levar_config(&velha, &nova).unwrap();
         let ini = fs::read_to_string(nova.join("php.ini")).unwrap();
         assert!(ini.contains(&format!("extension_dir=\"{}/ext\"", fwd(&nova))) && ini.contains("memory_limit=1G"), "{ini}");
         assert_eq!(fs::read_to_string(nova.join("ext/php_xdebug-3.5.3-8.4-ts-vs17-x86_64.dll")).unwrap(), "xdebug", "DLL que só a velha tinha");
         assert_eq!(fs::read_to_string(nova.join("ext/php_gd.dll")).unwrap(), "nova", "a DLL da versão nova não é sobrescrita");
+        assert!(nova.join("libmemcached.dll").is_file(), "a biblioteca da extensão fica ao lado do php.exe");
+        assert_eq!(fs::read_to_string(nova.join("php8ts.dll")).unwrap(), fwd(&nova));
+        assert!(!nova.join("anotacoes.txt").exists());
         let _ = fs::remove_dir_all(&b);
+    }
+
+    // php.ini em ANSI: gravar por cima apagaria tudo o que está nele.
+    #[test]
+    fn php_ini_que_nao_abre_para_antes_de_mudar_algo() {
+        let b = std::env::temp_dir().join(format!("elefante-teste-ini-ansi-{}", std::process::id()));
+        let (zip, php, nova) = (b.join("zip"), b.join("php"), b.join("nova"));
+        for p in [&zip, &php.join("ext"), &nova.join("ext")] {
+            fs::create_dir_all(p).unwrap();
+        }
+        fs::write(zip.join("php_memcached.dll"), "").unwrap();
+        let ansi = b"; configura\xe7\xe3o\r\nmemory_limit=1G\r\n";
+        fs::write(php.join("php.ini"), ansi).unwrap();
+
+        assert!(instalar_extensao(&zip, &php, "memcached").unwrap_err().contains("php.ini"));
+        assert_eq!(fs::read(php.join("php.ini")).unwrap(), ansi, "o php.ini fica como estava");
+        assert!(!php.join("ext/php_memcached.dll").exists(), "com a DLL na ext, Componentes diria instalado");
+        assert!(levar_config(&php, &nova).unwrap_err().contains("php.ini"));
+        let _ = fs::remove_dir_all(&b);
+    }
+
+    #[test]
+    fn php_ativo_sem_o_modulo_do_apache_8_conta_como_instalado() {
+        let h = std::env::temp_dir().join(format!("elefante-teste-php-nts-{}", std::process::id()));
+        for php in ["php-8.4.29-nts-Win32-vs17-x64", "php-5.6.40-Win32-vc11-x64"] {
+            let c = Cfg { bin: fwd(&h), php: php.into(), ..Cfg::default() };
+            let p = pkgs(&c).into_iter().find(|p| p.id == "php").unwrap();
+            assert!(!pkg_installed(&c, &p));
+            fs::create_dir_all(&p.dir).unwrap();
+            fs::write(p.dir.join("php.exe"), "").unwrap();
+            assert!(pkg_installed(&c, &p), "{php}");
+        }
+        let _ = fs::remove_dir_all(&h);
     }
 
     #[test]
