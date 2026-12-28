@@ -86,7 +86,19 @@ pub fn encerrar(ch: &mut Child) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{fs, os::windows::process::CommandExt, process::Command, thread, time::Duration};
+    use std::{fs, os::windows::process::CommandExt, process::Command, thread, time::{Duration, Instant}};
+
+    // Numa máquina ocupada o ping demora a abrir e a sair: espera até 10 s, menos que os 30 s que ele vive sozinho.
+    fn espera(ok: impl Fn() -> bool) -> bool {
+        let inicio = Instant::now();
+        while !ok() {
+            if inicio.elapsed() > Duration::from_secs(10) {
+                return false;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        true
+    }
 
     // cmd /c ping > arquivo: o ping (neto do Elefante) segura o arquivo aberto enquanto vive.
     #[test]
@@ -94,10 +106,9 @@ mod tests {
         let f = std::env::temp_dir().join(format!("elefante-job-{}.txt", std::process::id()));
         let mut ch = Command::new("cmd").raw_arg(format!("/c ping -n 30 127.0.0.1 > \"{}\"", f.display())).spawn().unwrap();
         adotar(&ch);
-        thread::sleep(Duration::from_millis(800));
+        assert!(espera(|| fs::metadata(&f).is_ok_and(|m| m.len() > 0)), "o ping não começou a escrever");
         assert!(fs::remove_file(&f).is_err(), "o ping está vivo e com o arquivo aberto");
         encerrar(&mut ch);
-        thread::sleep(Duration::from_millis(300));
-        assert!(fs::remove_file(&f).is_ok(), "o ping (filho do cmd) morreu junto");
+        assert!(espera(|| fs::remove_file(&f).is_ok()), "o ping (filho do cmd) morreu junto");
     }
 }
