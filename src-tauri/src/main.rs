@@ -38,7 +38,7 @@ mod project;
 mod xdebug;
 
 const NO_WINDOW: u32 = 0x0800_0000;
-// Também a ordem do "Iniciar tudo": o banco e o cache sobem antes de quem usa eles.
+// Também a ordem do "Iniciar ambiente": o banco e o cache sobem antes de quem usa eles.
 const SERVICES: [&str; 7] = ["mysql", "postgres", "redis", "memcached", "apache", "nginx", "mailpit"];
 const PHP_CGI: u16 = 9123; // php-cgi do Nginx (FastCGI), sempre só em 127.0.0.1
 const PHP_CGI_APACHE: u16 = 9124; // php-cgi do Apache com PHP NTS: o dele, para um servidor nunca parar o PHP do outro
@@ -52,7 +52,7 @@ const PHP_CGI_FILHOS: &str = "4"; // pedidos que cada php-cgi atende ao mesmo te
 const ENDERECOS: [&str; 2] = ["127.0.0.1", "0.0.0.0"];
 const SMTP_DO_SENDMAIL: &str = "MP_SENDMAIL_SMTP_ADDR"; // o `mailpit sendmail` do php.ini lê a porta SMTP daqui
 const ESPERA_PORTA: Duration = Duration::from_secs(15); // servidor web, Mailpit e php-cgi abrem bem antes disso
-const ESPERA_MARIADB: Duration = Duration::from_secs(60); // MariaDB e PostgreSQL: podem estar recuperando dados depois de uma queda
+const ESPERA_MARIADB: Duration = Duration::from_secs(60); // MariaDB e PostgreSQL: podem estar recuperando dados depois de uma queda (e o MariaDB, gravando ao parar)
 
 // Editável em <app_data>/config.json (criado na primeira execução).
 #[derive(Serialize, Deserialize, Clone)]
@@ -81,7 +81,7 @@ struct Cfg {
     env_auto: bool, // trocar a versão também atualiza o PATH do Windows (envpath.rs)
     backups: String,   // pasta dos backups de banco: fora da pasta de dados, que o desinstalador pode apagar
     backup_auto: bool, // um backup a cada 24 h com o MariaDB ligado (dbtools.rs)
-    // Quem sobe no "Iniciar tudo". None = config de antes desta escolha: o load_cfg monta a partir de `web`.
+    // Quem sobe no "Iniciar ambiente". None = config de antes desta escolha: o load_cfg monta a partir de `web`.
     #[serde(skip_serializing_if = "Option::is_none")]
     iniciar: Option<Vec<String>>,
     escuta: BTreeMap<String, String>, // endereço de cada serviço (um de ENDERECOS); quem falta escuta só em 127.0.0.1
@@ -104,7 +104,7 @@ impl Cfg {
         if svc == "mailpit" && porta == self.mailpit_web_port { "127.0.0.1" } else { self.ip(svc) }
     }
 
-    // Marcado para subir no "Iniciar tudo".
+    // Marcado para subir no "Iniciar ambiente".
     fn sobe(&self, svc: &str) -> bool {
         self.iniciar.iter().flatten().any(|s| s == svc)
     }
@@ -207,7 +207,7 @@ struct Status {
     postgres_ok: bool,
     redis_ok: bool,
     memcached_ok: bool,
-    iniciar: Vec<&'static str>,                     // o que o "Iniciar tudo" sobe (marcados e instalados)
+    iniciar: Vec<&'static str>,                     // o que o "Iniciar ambiente" sobe (marcados e instalados)
     enderecos: BTreeMap<&'static str, Vec<String>>, // "ip:porta" de cada serviço
     ip_rede: Option<String>,                        // IP deste PC na rede local: o endereço para abrir de outro aparelho
     http_port: u16,                                 // porta dos links dos sites (botão Web)
@@ -494,7 +494,7 @@ fn portas(c: &Cfg, svc: &str) -> Vec<u16> {
     }
 }
 
-// O que o "Iniciar tudo" sobe: os marcados, na ordem de SERVICES. PostgreSQL, Mailpit, Redis e Memcached são opcionais: marcados sem
+// O que o "Iniciar ambiente" sobe: os marcados, na ordem de SERVICES. PostgreSQL, Mailpit, Redis e Memcached são opcionais: marcados sem
 // estar instalados ficam de fora em silêncio (a config antiga marca o Mailpit mesmo para quem não tem).
 fn marcados(c: &Cfg) -> Vec<&'static str> {
     SERVICES
@@ -769,13 +769,11 @@ fn parar(st: &App, svc: &str) {
             let data = fwd(&st.home.join("postgres-data"));
             postgres_dos_dados(&c, &st.home).map(|e| (e.with_file_name("pg_ctl.exe"), ["stop", "-D", data.as_str(), "-m", "fast", "-w", "-t", "10"].map(String::from).to_vec()))
         };
-        if let Some((exe, args)) = desligar {
-            let _ = Command::new(exe).args(args).creation_flags(NO_WINDOW).status();
-        }
-        for _ in 0..50 {
-            if ch.try_wait().ok().flatten().is_some() {
-                break;
-            }
+        let aceito = desligar.is_some_and(|(exe, args)| Command::new(exe).args(args).creation_flags(NO_WINDOW).status().is_ok_and(|s| s.success()));
+        // o mysqladmin volta antes de o MariaDB gravar tudo; os outros dois só voltam com o serviço parado
+        let limite = if svc == "mysql" && aceito { ESPERA_MARIADB } else { Duration::from_secs(5) };
+        let inicio = Instant::now();
+        while ch.try_wait().ok().flatten().is_none() && inicio.elapsed() < limite {
             thread::sleep(Duration::from_millis(100));
         }
     }
@@ -1062,11 +1060,13 @@ fn notepad(p: &Path) -> Result<(), String> {
     Command::new("notepad.exe").arg(p).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
+// Só http(s)://host[:porta]/caminho?a=b com caracteres simples: vai para o `cmd start`, então &, %, aspas e espaço ficam fora.
+fn url_simples(url: &str) -> bool {
+    (url.starts_with("http://") || url.starts_with("https://")) && url.chars().all(|ch| ch.is_ascii_alphanumeric() || ":/.-_?=".contains(ch))
+}
+
 fn browse(url: &str) -> Result<(), String> {
-    // só http(s)://host[:porta]/... com caracteres simples (vai pro `cmd start`)
-    let ok = (url.starts_with("http://") || url.starts_with("https://"))
-        && url.chars().all(|ch| ch.is_ascii_alphanumeric() || ":/.-_".contains(ch));
-    if !ok {
+    if !url_simples(url) {
         return Err("URL inválida".into());
     }
     Command::new("cmd").args(["/c", "start", "", url]).creation_flags(NO_WINDOW).spawn().map(|_| ()).map_err(|e| e.to_string())
@@ -1804,6 +1804,18 @@ mod tests {
         assert!(browse("javascript:alert(1)").is_err());
         assert!(browse("http://a.lvh.me/ & calc").is_err());
         assert!(browse("ftp://x").is_err());
+        for ruim in ["http://a.lvh.me/?a=1&calc", "http://a.lvh.me/?a=%PATH%", "http://a.lvh.me/?a=\"b"] {
+            assert!(!url_simples(ruim), "{ruim}");
+        }
+    }
+
+    #[test]
+    fn todo_link_da_tela_abre() {
+        let links: Vec<&str> = include_str!("../../ui/index.html").split("data-url=\"http").skip(1).filter_map(|r| r.split('"').next()).collect();
+        assert!(links.iter().any(|l| l.contains("details.aspx?id=")), "{links:?}");
+        for l in links {
+            assert!(url_simples(&format!("http{l}")), "http{l}");
+        }
     }
 
     #[test]
@@ -1847,7 +1859,7 @@ mod tests {
         let mut c = Cfg { bin: fwd(&h.join("bin")), ..Cfg::default() };
         c.iniciar = Some(vec!["mysql".into(), "postgres".into()]);
         assert!(postgres_exe(&c).is_none());
-        assert_eq!(marcados(&c), ["mysql"], "marcado sem estar na bin fica de fora do Iniciar tudo, como o Redis");
+        assert_eq!(marcados(&c), ["mysql"], "marcado sem estar na bin fica de fora do Iniciar ambiente, como o Redis");
         let pg = h.join("bin/postgresql/postgresql-19.0/bin");
         fs::create_dir_all(&pg).unwrap();
         fs::write(pg.join("postgres.exe"), "").unwrap();
@@ -2009,6 +2021,27 @@ mod tests {
         assert!(ng.contains(&format!("deny all;\n    {host}\n    location ~ \\.php$ {{\n      {host}\n")), "o nome do host conferido também no .php, que não herda o return\n{ng}");
         assert!(ng.contains("fastcgi_param SCRIPT_FILENAME $request_filename;"), "{ng}");
         assert!(!ler("apache/sites/auto.loja.conf").contains("adminer") && !ler("nginx/sites/auto.loja.conf").contains("adminer"), "nos projetos, /adminer é do projeto");
+        let _ = fs::remove_dir_all(&h);
+    }
+
+    // O ngrok entra pelo 127.0.0.1: com a lista no site, uma pasta sem index mostraria os arquivos na internet.
+    #[test]
+    fn so_o_localhost_lista_os_arquivos_das_pastas() {
+        let h = tmp("lista-de-arquivos");
+        let c = Cfg { bin: fwd(&h.join("bin")), www: fwd(&h.join("www")), ssl: false, ..Cfg::default() };
+        fs::create_dir_all(h.join("www/loja")).unwrap();
+        for f in [format!("bin/apache/{}/bin/httpd.exe", c.apache), format!("bin/php/{}/php8apache2_4.dll", c.php), format!("bin/nginx/{}/nginx.exe", c.nginx)] {
+            fs::create_dir_all(h.join(&f).parent().unwrap()).unwrap();
+            fs::write(h.join(f), "").unwrap();
+        }
+        let home = h.join("home");
+        apache::write_apache(&home, &c).unwrap();
+        nginx::write_nginx(&home, &c).unwrap();
+        let ler = |f: &str| fs::read_to_string(home.join(f)).unwrap();
+        assert!(ler("apache/sites/00-default.conf").contains("Options Indexes FollowSymLinks"));
+        assert!(ler("nginx/sites/00-default.conf").contains("autoindex on;"));
+        assert!(ler("apache/sites/auto.loja.conf").contains("Options FollowSymLinks"));
+        assert!(ler("nginx/sites/auto.loja.conf").contains("autoindex off;"));
         let _ = fs::remove_dir_all(&h);
     }
 
@@ -2212,6 +2245,32 @@ mod tests {
             do_stop(&a, web);
         }
         let _ = fs::remove_dir_all(&a.home);
+    }
+
+    // Com muita mudança por gravar, o MariaDB leva mais de 5 s para fechar: encerrado antes, ele abriria recuperando dados.
+    #[test]
+    #[ignore = "sobe um MariaDB descartável em porta livre: rode `cargo test servico_real -- --ignored`"]
+    fn servico_real_mariadb_com_muito_a_gravar_desliga_direito() {
+        let (a, c) = app_real("real-desligar");
+        let c = Cfg { mysql: menu::versions(Path::new("C:/elefante/bin/mysql")).pop().unwrap(), ..c };
+        save_cfg(&a.home, &c).unwrap();
+        fs::create_dir_all(a.home.join("mysql")).unwrap();
+        fs::write(a.home.join("mysql/my.ini"), "[mysqld]\ninnodb_buffer_pool_size=1G\ninnodb_fast_shutdown=0\n").unwrap();
+        do_start(&a, "mysql").unwrap();
+        let q = "CREATE DATABASE t; CREATE TABLE t.t (id INT PRIMARY KEY, a INT, b CHAR(100), KEY (a), KEY (b)) SELECT seq id, seq a, seq b FROM t.seq_1_to_1500000; DELETE FROM t.t WHERE id > 1";
+        let r = Command::new(Path::new(&c.bin).join("mysql").join(&c.mysql).join("bin/mysql.exe"))
+            .args(["--no-defaults", "-uroot", "-h127.0.0.1", &format!("-P{}", c.mysql_port), "-e", q])
+            .output()
+            .unwrap();
+        let inicio = Instant::now();
+        do_stop(&a, "mysql");
+        let levou = inicio.elapsed();
+        let log = fs::read_to_string(a.home.join("logs/mysql.out")).unwrap();
+        let _ = fs::remove_dir_all(&a.home);
+        assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+        println!("desligou em {levou:?}");
+        assert!(levou > Duration::from_secs(5), "rápido demais ({levou:?}): o teste não provou a espera");
+        assert!(log.contains("Shutdown complete"), "encerrado à força em {levou:?}:\n{log}");
     }
 
     #[test]

@@ -65,7 +65,7 @@ pub fn write_nginx(home: &Path, c: &Cfg) -> Result<PathBuf, String> {
         l
     };
     let server = |name: &str, doc: &str, default: &str, extra: &str, cgi: u16| {
-        let autoindex = if ip == "127.0.0.1" { "on" } else { "off" }; // na rede, sem lista de arquivos (igual ao Apache)
+        let autoindex = if !default.is_empty() && ip == "127.0.0.1" { "on" } else { "off" }; // só no localhost (igual ao Apache)
         let listen = listen(default);
         // sem .htaccess no Nginx: o que não for arquivo cai no index.php (Laravel, WordPress, Symfony)
         format!(

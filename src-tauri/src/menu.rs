@@ -183,7 +183,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     phps.push(it(app, "folder:php", "Abrir pasta", true)?);
     let php = sub(app, "PHP", phps)?;
 
-    let tudo = if tudo_no_ar(&st, &c) { "Parar tudo" } else { "Iniciar tudo" };
+    let tudo = if tudo_no_ar(&st, &c) { "Parar ambiente" } else { "Iniciar ambiente" };
     let itens: Vec<Item> = vec![
         elefante, www, novo, ferramentas, processos,
         sep(app)?, apache, nginx, mariadb, postgres, redis, memcached,
@@ -196,7 +196,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     Menu::with_items(app, &refs)
 }
 
-// Todos os marcados para o "Iniciar tudo" estão ligados: aí o mesmo botão vira "Parar tudo".
+// Todos os marcados para o "Iniciar ambiente" estão ligados: aí o mesmo botão vira "Parar ambiente".
 fn tudo_no_ar(st: &App, c: &Cfg) -> bool {
     let m = marcados(c);
     !m.is_empty() && m.iter().all(|s| running(st, s))
@@ -351,11 +351,23 @@ fn agir(app: &AppHandle, id: &str) -> Result<(), String> {
     Ok(())
 }
 
+// Uma lista de sites que falhou só é tentada de novo se mudar: o aviso traz a janela para a frente, e repetido a cada
+// ciclo atrapalharia quem está corrigindo o arquivo. O Recarregar sites tenta na hora.
+fn recarregar_uma_vez(agora: String, visto: &mut String, falhou: &mut String, recarregar: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+    let estavel = agora == *visto;
+    *visto = agora;
+    if !estavel || visto == falhou {
+        return Ok(());
+    }
+    recarregar().inspect_err(|_| falhou.clone_from(visto))
+}
+
 // Atualiza o menu da bandeja quando algo que ele mostra muda.
 pub fn watch(app: AppHandle) {
     thread::spawn(move || {
         let mut ultimo = String::new();
         let mut visto = String::new(); // assinatura de sites vista no ciclo anterior (espera estabilizar)
+        let mut falhou = String::new(); // assinatura que o recarregar recusou
         let mut env_visto = String::new();
         loop {
             thread::sleep(Duration::from_secs(2));
@@ -399,12 +411,11 @@ pub fn watch(app: AppHandle) {
             if running(&st, "apache") || running(&st, "nginx") {
                 let agora = sites_signature(&c);
                 if sites_mudaram(&st, &agora) {
-                    if agora == visto {
-                        if let Err(e) = do_reload(&st) {
-                            erro(&app, &e);
-                        }
+                    if let Err(e) = recarregar_uma_vez(agora, &mut visto, &mut falhou, || do_reload(&st)) {
+                        erro(&app, &e);
                     }
-                    visto = agora;
+                } else {
+                    falhou.clear();
                 }
             }
 
@@ -473,4 +484,24 @@ fn conf_do_usuario(f: &Path, modelo: &str) -> Result<PathBuf, String> {
         fs::write(f, modelo).map_err(|e| e.to_string())?;
     }
     Ok(f.to_path_buf())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lista_de_sites_que_falhou_so_e_tentada_de_novo_se_mudar() {
+        let (mut visto, mut falhou, mut tentativas) = (String::new(), String::new(), 0);
+        let mut ciclo = |agora: &str| {
+            recarregar_uma_vez(agora.into(), &mut visto, &mut falhou, || {
+                tentativas += 1;
+                Err("erro na conf".into())
+            })
+            .is_err()
+        };
+        assert_eq!(["a", "a", "a", "a"].map(&mut ciclo), [false, true, false, false], "espera estabilizar, avisa uma vez e para");
+        assert_eq!(["b", "b", "b"].map(&mut ciclo), [false, true, false], "a lista mudou: tenta de novo");
+        assert_eq!(tentativas, 2);
+    }
 }

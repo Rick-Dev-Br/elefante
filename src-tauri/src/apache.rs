@@ -232,9 +232,9 @@ Include "{dir}/sites/*.conf"
         logs = fwd(&home.join("logs")),
         dir = fwd(&dir),
     );
-    // Lista de arquivos só quando ninguém de fora alcança: na rede, quem abre a raiz veria todos os projetos.
-    let indexes = if c.ip("apache") == "127.0.0.1" { "Indexes " } else { "" };
-    let pasta = |doc: &str| {
+    // Lista de arquivos só no localhost e só nesta máquina: um site compartilhado mostraria as pastas dele na internet.
+    let lista = if c.ip("apache") == "127.0.0.1" { "Indexes " } else { "" };
+    let pasta = |doc: &str, indexes: &str| {
         format!("  DocumentRoot \"{doc}\"\n  <Directory \"{doc}\">\n    Options {indexes}FollowSymLinks\n    AllowOverride All\n    Require all granted\n  </Directory>\n")
     };
     // http + (se SSL ligado) https do mesmo site
@@ -249,7 +249,7 @@ Include "{dir}/sites/*.conf"
     // pelo rewrite, e não por Require: um Require aqui valeria no lugar das regras gerais que barram o .env e o .git
     let so_nome_local = format!("  RewriteEngine On\n  RewriteCond %{{HTTP_HOST}} \"!^({})(:[0-9]+)?$\" [NC]\n  RewriteRule ^ - [F]\n", nomes_do_padrao(c));
     // o Adminer só no localhost: nos sites dos projetos, uma rota /adminer continua sendo do projeto
-    let localhost = vhost("localhost", &(so_nome_local + &pasta(&c.www.replace('\\', "/")))).replace("</VirtualHost>", &format!("{}</VirtualHost>", conf_adminer(c)));
+    let localhost = vhost("localhost", &(so_nome_local + &pasta(&c.www.replace('\\', "/"), lista))).replace("</VirtualHost>", &format!("{}</VirtualHost>", conf_adminer(c)));
     fs::write(sites_dir.join("00-default.conf"), localhost)
         .map_err(|e| e.to_string())?;
     // site com PHP próprio: o php-cgi da versão dele (php_cgis)
@@ -257,7 +257,7 @@ Include "{dir}/sites/*.conf"
     for s in &sites {
         let php = porta_php_do_site(c, &extras, PHP_CGI_SITES_APACHE, s).map(fcgi).unwrap_or_default();
         let do_usuario = include_do_site(&dir, &s.name, "  Include \"{}\"\n");
-        fs::write(sites_dir.join(format!("auto.{}.conf", s.name)), vhost(&format!("{}.{}", s.name, c.domain), &(pasta(&s.root) + &php + &do_usuario)))
+        fs::write(sites_dir.join(format!("auto.{}.conf", s.name)), vhost(&format!("{}.{}", s.name, c.domain), &(pasta(&s.root, "") + &php + &do_usuario)))
             .map_err(|e| e.to_string())?;
     }
     for p in list_proxies(c) {
