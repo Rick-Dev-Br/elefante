@@ -1,17 +1,19 @@
-// Bloqueio de rede por executável no Firewall do Windows, de dois jeitos:
+// Bloqueio de rede por executável, de dois jeitos:
 // - Simulação ("sem internet"): o Elefante escolhe os executáveis em uso (o PHP como módulo roda dentro do httpd.exe) e
-//   bloqueia a saída por um tempo. Um pedido de administrador só: o PowerShell elevado cria as regras, espera o prazo, a
-//   ordem de liberar ou o Elefante fechar, e apaga as regras.
-// - Regra fixa: vale para UM caminho de .exe (uma versão específica) e UMA direção, até ser desligada ou removida. Trocar
+//   bloqueia a saída por um tempo, com filtros próprios (wfp.rs) que valem mesmo com o firewall de um antivírus no comando.
+//   Um pedido de administrador só: um segundo Elefante, elevado e sem janela, segura os filtros até o prazo, a ordem de
+//   liberar ou o Elefante fechar. Quando ele sai, o Windows apaga os filtros.
+// - Regra fixa, no Firewall do Windows: vale para UM caminho de .exe (uma versão específica) e UMA direção, até ser desligada ou removida. Trocar
 //   a versão ativa no Elefante não move nenhuma regra: ela continua presa ao .exe escolhido, mesmo que ele suma.
-// As regras ficam no próprio Firewall, no grupo "Elefante" e com Name "Elefante-<id>": só essas são lidas ou alteradas,
+// As regras fixas ficam no próprio Firewall, no grupo "Elefante" e com Name "Elefante-<id>": só essas são lidas ou alteradas,
 // regras externas nunca. Ler não precisa de admin; mudar pede elevação (UAC).
 // Obs.: o Firewall do Windows não filtra 127.0.0.1, então os sites locais continuam abrindo.
 use super::*;
-use std::{ffi::c_void, net::{IpAddr, Ipv4Addr, ToSocketAddrs}};
+use std::{ffi::c_void, os::windows::fs::OpenOptionsExt, net::{IpAddr, Ipv4Addr, ToSocketAddrs}};
 
 const GRUPO: &str = "Elefante";
-const SIMULACAO: &str = "Elefante-sim-";
+const SIMULACAO: &str = "Elefante-sim-"; // simulação da 1.2.0 e anteriores: sobra se o PC desligou no meio dela
+pub const SEGURAR: &str = "--segurar-bloqueio";
 // Tudo o que não é rede local: ficam de fora 10/8, 100.64/10 (VPN), 127/8, 169.254/16, 172.16/12, 192.168/16 e multicast.
 const INTERNET: [&str; 8] = [
     "1.0.0.0-9.255.255.255", "11.0.0.0-100.63.255.255", "100.128.0.0-126.255.255.255", "128.0.0.0-169.253.255.255",
@@ -414,7 +416,7 @@ fn criar(c: &Cfg, exe: &str, dirs: &[String], alcance: &str, endereco: &str) -> 
         return Err("O Firewall não confirmou o bloqueio; confira a lista.".into());
     }
     let feitas: Vec<&str> = novas.iter().map(|d| sentido(d)).collect();
-    Ok(format!("{} bloqueado ({}).", quem(&alvo), feitas.join(" e ")))
+    Ok(format!("{} bloqueado ({}).{}", quem(&alvo), feitas.join(" e "), ressalva()))
 }
 
 fn ligar(c: &Cfg, id: &str, on: bool) -> Result<String, String> {
@@ -430,7 +432,7 @@ fn ligar(c: &Cfg, id: &str, on: bool) -> Result<String, String> {
     if !confirmar(CONFIRMA, || Ok(regra(c, id)?.ligada == on))? {
         return Err("O Firewall não confirmou a mudança; confira a lista.".into());
     }
-    Ok(format!("Bloqueio de {} de {} {}.", sentido(&r.dir), quem(&r.alvo), if on { "ativado" } else { "desativado" }))
+    Ok(format!("Bloqueio de {} de {} {}.{}", sentido(&r.dir), quem(&r.alvo), if on { "ativado" } else { "desativado" }, if on { ressalva() } else { String::new() }))
 }
 
 fn editar(c: &Cfg, id: &str, exe: &str, dir: &str, alcance: &str, endereco: &str) -> Result<String, String> {
@@ -471,6 +473,18 @@ fn remover(c: &Cfg, id: &str) -> Result<String, String> {
         return Err("O Firewall não confirmou a remoção; confira a lista.".into());
     }
     Ok(format!("Bloqueio de {} de {} removido.", sentido(&r.dir), quem(&r.alvo)))
+}
+
+// Outro programa (antivírus) no lugar do Firewall do Windows: as regras ficam gravadas, e o Windows não aplica nenhuma.
+fn outro_firewall() -> Option<String> {
+    // 2 = NET_FW_RULE_CATEGORY_FIREWALL
+    let q = "$f = New-Object -ComObject HNetCfg.FwProducts\n\
+             for ($i=0; $i -lt $f.Count; $i++) { $p=$f.Item($i); if ($p.RuleCategories -contains 2) { [Console]::Out.Write($p.DisplayName); break } }";
+    ps(q).ok().map(|n| n.trim().to_string()).filter(|n| !n.is_empty())
+}
+
+fn ressalva() -> String {
+    outro_firewall().map_or(String::new(), |n| format!("\nPor enquanto a regra fica sem efeito: o {n} assumiu o lugar do Firewall do Windows."))
 }
 
 // ---- simulação: sem internet por um tempo ----
@@ -540,36 +554,83 @@ fn unix() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-// O que o PowerShell elevado faz: cria, espera e desfaz. O `finally` desfaz também quando a criação para no meio.
-// Elefante fechado (ou morto) libera a rede; se o PC desligar antes, as regras sobram e o aviso do topo as mostra.
-fn roteiro(base: &str, exes: &[String], para: &[String], minutos: u32, sinal: &Path, erro: &Path, dono: u32) -> String {
-    format!(
-        "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'\n\
-         $nomes=@(); $i=0\n\
-         try {{\n\
-         Get-NetFirewallRule -Group {grupo} -ErrorAction SilentlyContinue | Where-Object {{ $_.Name -like '{SIMULACAO}*' }} | Remove-NetFirewallRule\n\
-         foreach ($e in @({exes})) {{ $n='{base}-'+$i; $i++; $nomes+=$n\n\
-         New-NetFirewallRule -Name $n -DisplayName ('Elefante: simulação sem internet ('+[IO.Path]::GetFileName($e)+')') -Group {grupo} -Description 'Temporária: o Elefante apaga sozinho.' -Program $e -Direction Outbound -RemoteAddress @({para}) -Action Block -Profile Any -Enabled True | Out-Null }}\n\
-         $r=[Diagnostics.Stopwatch]::StartNew()\n\
-         while ((Test-Path -LiteralPath {sinal}) -and (Get-Process -Id {dono} -ErrorAction SilentlyContinue) -and ({segundos} -eq 0 -or $r.Elapsed.TotalSeconds -lt {segundos})) {{ Start-Sleep -Milliseconds 500 }}\n\
-         }} catch {{ [IO.File]::WriteAllText({erro}, $_.Exception.Message) }}\n\
-         finally {{ foreach ($n in $nomes) {{ Remove-NetFirewallRule -Name $n -ErrorAction SilentlyContinue }} }}",
-        grupo = ps_str(GRUPO),
-        exes = ps_lista(exes),
-        para = ps_lista(para),
-        sinal = ps_str(&sinal.to_string_lossy()),
-        erro = ps_str(&erro.to_string_lossy()),
-        segundos = minutos * 60,
-    )
+// Existe só enquanto o Elefante elevado segura os filtros: o Windows apaga o arquivo junto com o processo.
+fn guarda(home: &Path) -> PathBuf {
+    home.join("firewall-simulacao.guarda")
+}
+
+fn arquivo_erro(home: &Path) -> PathBuf {
+    home.join("firewall-simulacao.erro")
+}
+
+#[derive(Serialize, Deserialize)]
+struct Pedido {
+    home: PathBuf,
+    dono: u32,
+    segundos: u64, // 0 = até liberar
+    exes: Vec<String>,
+    para: Option<Vec<String>>, // None = qualquer endereço
+}
+
+// O Elefante elevado: põe os filtros, avisa que estão valendo e espera.
+pub fn segurar(pedido: &str) {
+    let Ok(p) = serde_json::from_slice::<Pedido>(&components::bytes_do_hex(pedido)) else { return };
+    let r = wfp::bloquear(&p.exes, p.para.as_deref()).and_then(|filtros| {
+        let aviso = fs::OpenOptions::new().write(true).create_new(true).custom_flags(FILE_FLAG_DELETE_ON_CLOSE).open(guarda(&p.home)).map_err(|e| e.to_string())?;
+        esperar(&sinal(&p.home), p.dono, p.segundos);
+        drop(filtros); // antes do aviso: sem o arquivo, a rede já voltou
+        drop(aviso);
+        Ok(())
+    });
+    if let Err(e) = r {
+        let _ = fs::write(arquivo_erro(&p.home), e);
+    }
+}
+
+const FILE_FLAG_DELETE_ON_CLOSE: u32 = 0x0400_0000;
+const SYNCHRONIZE: u32 = 0x0010_0000;
+const WAIT_TIMEOUT: u32 = 258;
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn OpenProcess(acesso: u32, herda: i32, pid: u32) -> *mut c_void;
+    fn WaitForSingleObject(h: *mut c_void, ms: u32) -> u32;
+    fn CloseHandle(h: *mut c_void) -> i32;
+}
+
+// Volta com a ordem de liberar (o sinal some), no fim do prazo ou quando o Elefante que pediu fecha.
+fn esperar(sinal: &Path, dono: u32, segundos: u64) {
+    let inicio = Instant::now();
+    let h = unsafe { OpenProcess(SYNCHRONIZE, 0, dono) };
+    if h.is_null() {
+        return;
+    }
+    while sinal.exists() && (segundos == 0 || inicio.elapsed().as_secs() < segundos) && unsafe { WaitForSingleObject(h, 250) } == WAIT_TIMEOUT {}
+    unsafe { CloseHandle(h) };
+}
+
+fn ler_sinal(home: &Path) -> Sinal {
+    fs::read_to_string(sinal(home)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+// O dono confere que o arquivo não é resto de uma queda de energia.
+fn segurando(home: &Path) -> bool {
+    guarda(home).exists() && ler_sinal(home).dono == std::process::id()
+}
+
+// Abre o Elefante elevado (o Windows mostra o UAC) e volta sem esperar por ele.
+fn subir_elevado(pedido: &str) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    ps(&format!("Start-Process {} -Verb RunAs -WindowStyle Hidden -ArgumentList '{SEGURAR}','{pedido}'", ps_str(&exe.to_string_lossy()))).map(|_| ())
 }
 
 fn regras_da_simulacao() -> Result<Vec<Fw>, String> {
     Ok(ler_todas()?.into_iter().filter(|r| r.id.starts_with(SIMULACAO)).collect())
 }
 
-fn simular(home: &Path, exes: &[String], quem: &str, alcance: &str, endereco: &str, minutos: u32) -> Result<String, String> {
+fn simular(home: &Path, exes: Vec<String>, quem: &str, alcance: &str, endereco: &str, minutos: u32, subir: impl FnOnce(&str) -> Result<(), String>) -> Result<String, String> {
     let _t = TRAVA.lock().unwrap_or_else(|e| e.into_inner());
-    if !regras_da_simulacao()?.is_empty() {
+    if segurando(home) || !regras_da_simulacao()?.is_empty() {
         return Err("Já existe uma simulação ligada. Use Liberar agora, no aviso do topo, e ligue a nova.".into());
     }
     if exes.is_empty() {
@@ -578,33 +639,30 @@ fn simular(home: &Path, exes: &[String], quem: &str, alcance: &str, endereco: &s
     if minutos > 24 * 60 {
         return Err("O tempo vai até 24 horas. Para bloquear sem prazo, escolha Até eu liberar.".into());
     }
-    let para = remotos(alcance, endereco)?;
+    let para = if alcance == "tudo" { None } else { Some(remotos(alcance, endereco)?) };
     let texto = match alcance {
         "tudo" => format!("{quem} sem nenhuma rede"),
         "internet" => format!("{quem} sem internet (a rede local continua)"),
         _ => format!("{quem} sem acesso a {}", endereco.trim()),
     };
-    let (arq, erro) = (sinal(home), home.join("firewall-simulacao.erro"));
+    let (arq, erro, guarda) = (sinal(home), arquivo_erro(home), guarda(home));
     let dono = std::process::id();
     let _ = fs::remove_file(&erro);
+    let _ = fs::remove_file(&guarda);
     let gravar = |fim| gravar_atomico(&arq, &serde_json::to_string(&Sinal { dono, fim, texto: texto.clone() }).unwrap()).map_err(|e| e.to_string());
     gravar(0)?;
-    let base = format!("{SIMULACAO}{}", novo_id());
-    // sem -Wait: ele fica aberto até a hora de liberar
-    let r = ps(&format!(
-        "Start-Process powershell -Verb RunAs -WindowStyle Hidden -ArgumentList '-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-EncodedCommand','{}'",
-        encoded(&roteiro(&base, exes, &para, minutos, &arq, &erro, dono))
-    ));
-    if r.is_err() {
+    let pedido = serde_json::to_vec(&Pedido { home: home.into(), dono, segundos: minutos as u64 * 60, exes, para }).unwrap();
+    let hex: String = pedido.iter().map(|b| format!("{b:02x}")).collect(); // sem aspas nem espaço para a linha de comando
+    if subir(&hex).is_err() {
         let _ = fs::remove_file(&arq);
         return Err("A simulação ficou desligada: ela precisa da permissão de administrador que o Windows pediu.".into());
     }
-    let pronto = confirmar(Duration::from_secs(30), || Ok(erro.exists() || regras_da_simulacao()?.iter().filter(|r| r.ligada).count() >= exes.len()));
+    let pronto = confirmar(Duration::from_secs(30), || Ok(erro.exists() || guarda.exists()));
     let motivo = fs::read_to_string(&erro).ok();
     let _ = fs::remove_file(&erro);
     if motivo.is_some() || !matches!(pronto, Ok(true)) {
-        let _ = fs::remove_file(&arq); // o elevado desfaz o que tiver criado
-        return Err(format!("A simulação ficou desligada: o Firewall do Windows não aceitou o bloqueio. {}", motivo.unwrap_or_default().trim()));
+        let _ = fs::remove_file(&arq); // o elevado sai e desfaz o que tiver criado
+        return Err(format!("A simulação ficou desligada: o Windows recusou o bloqueio. Tente de novo; se repetir, reinicie o computador. {}", motivo.unwrap_or_default().trim()));
     }
     gravar(if minutos == 0 { 0 } else { unix() + minutos as u64 * 60 })?;
     Ok(format!("{texto}. {}", if minutos == 0 { "Vale até você liberar ou fechar o Elefante.".to_string() } else { format!("Volta sozinho em {minutos} min.") }))
@@ -613,8 +671,10 @@ fn simular(home: &Path, exes: &[String], quem: &str, alcance: &str, endereco: &s
 fn liberar(home: &Path) -> Result<String, String> {
     let _t = TRAVA.lock().unwrap_or_else(|e| e.into_inner());
     let _ = fs::remove_file(sinal(home));
-    if !confirmar(Duration::from_secs(6), || Ok(regras_da_simulacao()?.is_empty()))? {
-        // ninguém esperando a ordem (o PC desligou no meio da simulação): apaga por aqui
+    if !confirmar(Duration::from_secs(6), || Ok(!guarda(home).exists()))? {
+        return Err("O bloqueio ainda está ligado. Feche o Elefante para a rede voltar.".into());
+    }
+    if !regras_da_simulacao()?.is_empty() {
         ps_admin(&format!("Get-NetFirewallRule -Group {} | Where-Object {{ $_.Name -like '{SIMULACAO}*' }} | Remove-NetFirewallRule", ps_str(GRUPO)))?;
         if !confirmar(CONFIRMA, || Ok(regras_da_simulacao()?.is_empty()))? {
             return Err("O bloqueio continua ligado no Firewall do Windows. Tente liberar de novo.".into());
@@ -628,7 +688,7 @@ pub struct Bloqueio {
     simulacao: bool,
     texto: String,
     fim: u64,
-    sobrou: bool, // simulação sem o Elefante que a ligou: não vai se desfazer sozinha
+    sobrou: bool, // regras de simulação da 1.2.0 sem ninguém para apagar: não vão se desfazer sozinhas
     fixas: usize, // regras fixas ligadas
 }
 
@@ -636,7 +696,8 @@ pub struct Bloqueio {
 pub fn bloqueio(home: &Path) -> Option<Bloqueio> {
     let todas = ler_todas().ok()?;
     let ligadas = |sim: bool| todas.iter().filter(|r| r.ligada && r.bloqueia && r.id.starts_with(SIMULACAO) == sim).count();
-    let (simulacao, fixas) = (ligadas(true) > 0, ligadas(false));
+    let segura = segurando(home);
+    let (simulacao, fixas) = (segura || ligadas(true) > 0, ligadas(false));
     if !simulacao {
         // acabou o prazo: o sinal que sobrou sai. Com a trava ocupada, uma simulação está subindo e precisa dele.
         if let Ok(_t) = TRAVA.try_lock() {
@@ -644,8 +705,8 @@ pub fn bloqueio(home: &Path) -> Option<Bloqueio> {
         }
         return (fixas > 0).then(|| Bloqueio { simulacao, texto: String::new(), fim: 0, sobrou: false, fixas });
     }
-    let s: Sinal = fs::read_to_string(sinal(home)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-    Some(Bloqueio { simulacao, sobrou: s.dono != std::process::id(), texto: s.texto, fim: s.fim, fixas })
+    let s = ler_sinal(home);
+    Some(Bloqueio { simulacao, sobrou: !segura, texto: s.texto, fim: s.fim, fixas })
 }
 
 #[tauri::command(async)]
@@ -658,7 +719,7 @@ pub fn fw_simular(st: State<App>, quais: Vec<String>, alcance: String, endereco:
     let a: Vec<Alvo> = alvos_do_app(&st).into_iter().filter(|a| quais.iter().any(|q| q == a.id)).collect();
     let nomes = a.iter().map(|a| a.nome).collect::<Vec<_>>().join(", ");
     let exes: Vec<String> = a.into_iter().flat_map(|a| a.exes).collect();
-    let r = simular(&st.home, &exes, &nomes, &alcance, &endereco, minutos);
+    let r = simular(&st.home, exes, &nomes, &alcance, &endereco, minutos, subir_elevado);
     if r.is_ok() {
         extras::registrar(&st.home, &format!("simulação de rede ligada: {nomes}, {alcance}, {minutos} min"));
     }
@@ -678,6 +739,12 @@ pub fn fw_exes(st: State<App>) -> Vec<Exe> {
 #[tauri::command(async)]
 pub fn fw_listar(st: State<App>) -> Result<Vec<Regra>, String> {
     listar(&load_cfg(&st.home))
+}
+
+// Nome do antivírus que assumiu o lugar do Firewall do Windows, para avisar que as regras fixas estão sem efeito.
+#[tauri::command(async)]
+pub fn fw_outro() -> Option<String> {
+    outro_firewall()
 }
 
 // dirs: ["in"], ["out"] ou ["in", "out"] (Ambas = duas regras independentes)
@@ -836,48 +903,50 @@ mod tests {
         let _ = fs::remove_dir_all(&b);
     }
 
-    // O roteiro elevado com cmdlets de mentira, que anotam num arquivo: cria, espera e desfaz nos três casos.
     #[test]
-    fn simulacao_se_desfaz_com_a_ordem_o_prazo_ou_o_elefante_fechado() {
-        let d = bin_teste("roteiro");
-        let rodar = |nome: &'static str, minutos: u32, dono: u32, falha: bool| {
-            let p = d.join(nome);
-            fs::create_dir_all(&p).unwrap();
-            let (s, e, anot) = (p.join("sinal"), p.join("erro"), p.join("anotado.txt"));
+    fn simulacao_acaba_com_a_ordem_o_prazo_ou_o_elefante_fechado() {
+        let d = bin_teste("esperar");
+        fs::create_dir_all(&d).unwrap();
+        let rodar = |nome: &str, dono: u32, segundos: u64| {
+            let s = d.join(nome);
             fs::write(&s, "x").unwrap();
-            let a = ps_str(&anot.to_string_lossy());
-            let falso = format!(
-                "function Get-NetFirewallRule {{ }}\n\
-                 function New-NetFirewallRule {{ param($Name,$DisplayName,$Group,$Description,$Program,$Direction,$RemoteAddress,$Action,$Profile,$Enabled) if ({} -and $Program -like '*b.exe') {{ throw 'recusado' }}; Add-Content -LiteralPath {a} \"criou $Name $Program $($RemoteAddress.Count)\" }}\n\
-                 function Remove-NetFirewallRule {{ param([Parameter(ValueFromPipeline)]$x,$Name) process {{ if ($Name) {{ Add-Content -LiteralPath {a} \"apagou $Name\" }} }} }}\n",
-                if falha { "$true" } else { "$false" }
-            );
-            let r = roteiro("Elefante-sim-t", &[r"C:\a's\a.exe".into(), r"C:\b.exe".into()], &remotos("internet", "").unwrap(), minutos, &s, &e, dono);
-            // o prazo em minutos viraria um teste de 1 min: aqui, 1 min = 1 s
-            let t = thread::spawn(move || ps(&(falso + &r.replace("60 -eq 0", "1 -eq 0").replace("-lt 60", "-lt 1"))));
-            (t, s, e, anot)
+            let arq = s.clone();
+            (s, thread::spawn(move || esperar(&arq, dono, segundos)))
         };
+        let acabou = |t: &thread::JoinHandle<()>| confirmar(Duration::from_secs(10), || Ok(t.is_finished())).unwrap();
         let eu = std::process::id();
-        let (ordem, prazo, morto, recusa) = (rodar("ordem", 0, eu, false), rodar("prazo", 1, eu, false), rodar("morto", 0, i32::MAX as u32, false), rodar("recusa", 0, eu, true));
-        let ler = |f: &Path| fs::read_to_string(f).unwrap_or_default();
-        let inicio = Instant::now();
-        // pelo tamanho: ler o arquivo no meio da escrita faria o Add-Content falhar
-        while fs::metadata(&ordem.3).map_or(0, |m| m.len()) < 74 {
-            assert!(!ordem.2.exists() && inicio.elapsed() < Duration::from_secs(60), "as regras não foram criadas: {}", ler(&ordem.2));
-            thread::sleep(Duration::from_millis(50));
-        }
-        thread::sleep(Duration::from_millis(1200));
-        assert!(!ler(&ordem.3).contains("apagou"), "sem ordem, continua bloqueado");
-        fs::remove_file(&ordem.1).unwrap();
-        let esperado = "criou Elefante-sim-t-0 C:\\a's\\a.exe 8|criou Elefante-sim-t-1 C:\\b.exe 8|apagou Elefante-sim-t-0|apagou Elefante-sim-t-1";
-        for (nome, (t, _, erro, anot)) in [("ordem", ordem), ("prazo", prazo), ("morto", morto)] {
-            t.join().unwrap().unwrap();
-            assert_eq!(ler(&anot).lines().collect::<Vec<_>>().join("|"), esperado, "{nome}");
-            assert!(!erro.exists(), "{nome}");
-        }
-        let (t, _, erro, anot) = recusa;
-        t.join().unwrap().unwrap();
-        assert!(ler(&erro).contains("recusado") && ler(&anot).contains("apagou Elefante-sim-t-0"), "falhou na 2ª: desfaz a 1ª e diz o motivo");
+        let mut outro = Command::new("ping").args(["-n", "60", "127.0.0.1"]).stdout(Stdio::null()).spawn().unwrap();
+        let (sinal, ordem) = rodar("ordem", eu, 0);
+        let (_, fechado) = rodar("fechado", outro.id(), 0);
+        let (_, prazo) = rodar("prazo", eu, 1);
+        assert!(acabou(&prazo), "o prazo libera");
+        assert!(!ordem.is_finished() && !fechado.is_finished(), "sem prazo, continua bloqueado");
+        fs::remove_file(&sinal).unwrap();
+        assert!(acabou(&ordem), "a ordem libera");
+        assert!(!fechado.is_finished());
+        outro.kill().unwrap();
+        outro.wait().unwrap();
+        assert!(acabou(&fechado), "fechar o Elefante libera");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    // Sem administrador, o Windows recusa os filtros: a simulação não pode dizer que ligou.
+    #[test]
+    fn simulacao_recusada_nao_fica_ligada() {
+        let d = bin_teste("recusa");
+        let php = win_path(&exe(d.join("php.exe")));
+        let sem_uac = |_: &str| Err("cancelado".to_string());
+        let r = simular(&d, vec![php], "PHP", "internet", "", 5, sem_uac).unwrap_err();
+        assert!(r.contains("permissão de administrador"), "{r}");
+        assert!(!segurando(&d) && !sinal(&d).exists());
+        // o sinal deste Elefante sem o arquivo de guarda, ou a guarda com o sinal de outro, não é bloqueio
+        let grava = |dono| fs::write(sinal(&d), serde_json::to_string(&Sinal { dono, fim: 0, texto: String::new() }).unwrap()).unwrap();
+        grava(std::process::id());
+        assert!(!segurando(&d));
+        fs::write(guarda(&d), "").unwrap();
+        assert!(segurando(&d));
+        grava(0);
+        assert!(!segurando(&d), "resto de queda de energia");
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -944,19 +1013,50 @@ mod tests {
         thread::sleep(Duration::from_secs(1));
         assert!(!abre(&p85, "http://1.0.0.1"), "agora a internet toda");
         remover(&c, &r.id).unwrap();
+        let _ = fs::remove_dir_all(&b);
+    }
 
-        // simulação: liga, aparece no aviso do topo e libera sem outro pedido de administrador
-        let home = b.join("dados");
-        fs::create_dir_all(&home).unwrap();
-        simular(&home, &[win_path(&p85)], "PHP e sites", "internet", "", 5).unwrap();
-        thread::sleep(Duration::from_secs(1));
-        assert!(!rede(&p85) && rede(&p84));
-        let aviso = bloqueio(&home).unwrap();
+    // Filtros de verdade, com ou sem antivírus no comando do firewall. Dois "PHPs" (cópias do curl.exe): só um é bloqueado.
+    #[test]
+    #[ignore = "mexe na rede: rode `cargo test -- --ignored` num terminal como administrador"]
+    fn simulacao_real_bloqueia_e_libera() {
+        let b = bin_teste("sim-real");
+        let (alvo, livre) = (b.join("php/a/php.exe"), b.join("php/b/php.exe"));
+        for p in [&alvo, &livre] {
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::copy(r"C:\Windows\System32\curl.exe", p).unwrap();
+        }
+        let local = TcpListener::bind("127.0.0.1:0").unwrap();
+        let site = format!("telnet://127.0.0.1:{}", local.local_addr().unwrap().port());
+        // telnet://: só abre a conexão, e o curl sai com 28 (tempo) se conectou ou 7 se ficou sem conectar
+        let conecta = |p: &PathBuf, url: &str| Command::new(p).args(["-s", "-o", "NUL", "-m", "3", url]).stdin(Stdio::piped()).status().unwrap().code() != Some(7);
+        let (um, zero, v6) = ("telnet://1.1.1.1:443", "telnet://1.0.0.1:443", "telnet://[2606:4700:4700::1111]:443");
+        assert!(conecta(&livre, um) && conecta(&livre, zero), "sem internet não dá pra testar");
+        let tem_v6 = conecta(&livre, v6);
+        println!("IPv6 nesta máquina: {tem_v6}");
+        let em_thread = |p: &str| {
+            let p = p.to_string();
+            thread::spawn(move || segurar(&p));
+            Ok(())
+        };
+        let ligar = |alcance: &str, endereco: &str| simular(&b, vec![win_path(&alvo)], "PHP e sites", alcance, endereco, 5, em_thread).unwrap();
+
+        ligar("endereco", "1.1.1.1");
+        assert!(!conecta(&alvo, um) && conecta(&alvo, zero) && conecta(&livre, um), "só o 1.1.1.1, só neste programa");
+        assert!(!tem_v6 || conecta(&alvo, v6), "um endereço IPv4 não corta o IPv6");
+        let aviso = bloqueio(&b).unwrap();
         assert!(aviso.simulacao && !aviso.sobrou && aviso.fim > unix());
-        assert!(!listar(&c).unwrap().iter().any(|x| path_key(&x.alvo.exe) == path_key(&p85.to_string_lossy())), "fora da lista de regras fixas");
-        liberar(&home).unwrap();
-        thread::sleep(Duration::from_secs(1));
-        assert!(rede(&p85) && regras_da_simulacao().unwrap().is_empty());
+        assert!(simular(&b, vec![win_path(&alvo)], "PHP", "tudo", "", 5, em_thread).is_err(), "uma por vez");
+        liberar(&b).unwrap();
+        assert!(conecta(&alvo, um) && !segurando(&b));
+
+        for alcance in ["internet", "tudo"] {
+            ligar(alcance, "");
+            assert!(!conecta(&alvo, um) && !conecta(&alvo, zero) && !(tem_v6 && conecta(&alvo, v6)), "{alcance}");
+            assert!(conecta(&alvo, &site) && conecta(&livre, um), "{alcance}: site local e outro programa continuam");
+            liberar(&b).unwrap();
+            assert!(conecta(&alvo, um), "{alcance} liberado");
+        }
         let _ = fs::remove_dir_all(&b);
     }
 }

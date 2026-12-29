@@ -35,6 +35,7 @@ mod ngrok;
 mod phpini;
 mod procs;
 mod project;
+mod wfp;
 mod xdebug;
 
 const NO_WINDOW: u32 = 0x0800_0000;
@@ -1392,6 +1393,11 @@ fn show(app: &AppHandle) {
 }
 
 fn main() {
+    // aberto como administrador só para segurar o bloqueio de rede: sem janela, sem bandeja e sem serviços
+    let mut args = std::env::args().skip_while(|a| a != firewall::SEGURAR).skip(1);
+    if let Some(pedido) = args.next() {
+        return firewall::segurar(&pedido);
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
@@ -1448,7 +1454,7 @@ fn main() {
             procs::procs_list, procs::proc_save, procs::proc_delete, procs::proc_autorun, procs::procs_iniciar_marcados, procs::procs_parar_todos, procs::proc_start, procs::proc_stop, procs::proc_log,
             dbtools::db_list, dbtools::db_backup, dbtools::db_backup_um, dbtools::db_backups, dbtools::db_abrir_backups, dbtools::db_criar, dbtools::db_copiar, dbtools::db_apagar, dbtools::db_consultas, dbtools::db_consultas_estado, dbtools::db_heidi, dbtools::db_voltar, dbtools::db_comparar, dbtools::db_raiox_estado, dbtools::db_raiox_ligar, dbtools::db_raiox_parar, dbtools::db_import_sql, dbtools::db_import_legacy,
             extras::porta_dono, extras::encerrar_dono_porta, extras::vcredist_ok, extras::vc2012_falta, extras::adminer_abrir, extras::get_autostart, extras::set_autostart, extras::log_tail, extras::log_lista, extras::log_limpar, extras::registrar_erro, extras::atualizacao_ver, extras::atualizacao_instalar, extras::hosts_faltando, extras::hosts_completar, extras::diagnostico, xdebug::xdebug_toggle, envpath::path_recarregar, limpeza::limpeza_previa, limpeza::limpeza_executar,
-            firewall::fw_alvos, firewall::fw_simular, firewall::fw_liberar, firewall::fw_exes, firewall::fw_listar, firewall::fw_criar, firewall::fw_ligar, firewall::fw_editar, firewall::fw_remover])
+            firewall::fw_alvos, firewall::fw_simular, firewall::fw_liberar, firewall::fw_exes, firewall::fw_listar, firewall::fw_outro, firewall::fw_criar, firewall::fw_ligar, firewall::fw_editar, firewall::fw_remover])
         .build(tauri::generate_context!())
         .expect("erro ao iniciar o Elefante")
         .run(|app, ev| {

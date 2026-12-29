@@ -237,7 +237,7 @@ fn conferir(p: &Pkg, file: &Path) -> Result<(), String> {
     if certo { Ok(()) } else { Err(baixado_diferente(&p.label)) }
 }
 
-fn bytes_do_hex(h: &str) -> Vec<u8> {
+pub fn bytes_do_hex(h: &str) -> Vec<u8> {
     (0..h.len() / 2).filter_map(|i| u8::from_str_radix(&h[i * 2..i * 2 + 2], 16).ok()).collect()
 }
 

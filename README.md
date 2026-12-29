@@ -191,12 +191,14 @@ A tela **Bloqueio de rede** (ou bandeja → Ferramentas) tem dois jeitos.
 
 - Entram todas as versões instaladas de quem você marcar: trocar a versão no meio não devolve a internet (uma versão baixada durante a simulação fica de fora). Com PHP TS, quem roda o PHP é o próprio Apache, então todos os sites dele ficam sem internet juntos.
 - **Só a internet** deixa a rede local de fora (`10.x`, `172.16–31.x`, `192.168.x`, `100.64–127.x`): um banco ou servidor da sua rede continua respondendo. **Só um endereço** aceita IP, faixa (`10.0.0.0/24`) ou nome; o nome vira os IPs que ele tem naquela hora.
-- O Windows pede administrador uma vez, ao ligar. O bloqueio acaba no fim do prazo, em **Liberar agora** ou ao fechar o Elefante. Se o PC desligar no meio, o aviso do topo continua lá para você liberar.
+- O Windows pede administrador uma vez, ao ligar. O bloqueio acaba no fim do prazo, em **Liberar agora** ou ao fechar o Elefante. Se o PC desligar no meio, o bloqueio some junto.
+- Usa filtros próprios do Elefante na WFP (Windows Filtering Platform), a camada abaixo do Firewall: funciona também com um antivírus que assume o firewall (testado com o Kaspersky Plus). O navegador e os outros programas continuam com internet.
 
 **Regras fixas:** valem até você desligar. Escolha a ferramenta, a versão instalada (ativa ou não) e a direção: **Entrada**, **Saída** ou **Ambas** (duas regras independentes). Também dá pra informar qualquer `.exe` (personalizado).
 
 - Cada regra fica presa ao **caminho do executável** escolhido. Trocar a versão ativa não move nada; se o `.exe` sumir, a regra avisa "executável não encontrado" e não é passada para outra versão.
 - As regras ficam no próprio Firewall (sobrevivem a reinícios), no grupo **Elefante**. Regras de outros programas nunca são lidas nem alteradas.
+- Com um antivírus no lugar do Firewall do Windows, as regras fixas ficam gravadas, mas **sem efeito**: a tela avisa quando é o caso.
 - Criar, ativar, desativar, editar e remover pedem permissão de administrador (UAC). Listar não pede.
 - O Firewall do Windows **não filtra `127.0.0.1`**: o bloqueio corta a rede/internet do programa, mas os sites locais continuam abrindo.
 
@@ -219,6 +221,7 @@ elefante/
     │   ├── menu.rs        # Menu da bandeja
     │   ├── envpath.rs     # PATH do Windows com as versões ativas
     │   ├── firewall.rs    # Simulação sem internet e bloqueio de rede por executável
+    │   ├── wfp.rs         # Filtros de rede da simulação
     │   └── extras.rs      # Portas, VC++, autostart, logs, arquivo hosts
     └── tauri.conf.json
 ```

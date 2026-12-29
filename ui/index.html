@@ -526,6 +526,7 @@
         <span></span><div class="line"><button class="btn primary" id="sim_go"><svg class="ic sm"><use href="#i-shield"/></svg>Bloquear agora</button><span class="nota">O Windows pede administrador uma vez. Os sites locais continuam abrindo, e fechar o Elefante libera a rede.</span></div>
       </form>
       <h2>Regras fixas</h2>
+      <div class="banner" id="fw_outro" role="status" hidden><svg class="ic"><use href="#i-alert"/></svg><div class="grow" id="fw_outro_tx"></div></div>
       <div class="group" style="margin-bottom:14px"><details class="bk" id="fw_fixa"><summary><b id="fw_fixa_tx">Bloquear um executável específico</b><span class="sp"></span><span class="meta-r">vale até você desligar</span></summary>
       <form class="form-grid" id="fwnew" autocomplete="off">
         <label for="fw_tool">Ferramenta</label><select class="field" id="fw_tool"></select>
@@ -1357,7 +1358,7 @@ $('php_baixar').onclick = (e) => {
 };
 
 /* ---------- bloqueio de rede (Firewall) ---------- */
-let fwExes = [], fwRegras = [], fwEdit = null;
+let fwExes = [], fwRegras = [], fwEdit = null, fwOutro = null; // fwOutro: antivírus no lugar do Firewall do Windows
 const SENTIDO = { in: 'Entrada', out: 'Saída' };
 const exeNome = (p) => p.split('\\').pop();
 const pedeEndereco = (id, v) => { $(id).hidden = $(id + '_r').hidden = v !== 'endereco'; $(id).required = v === 'endereco'; };
@@ -1434,11 +1435,13 @@ $('fwnew').addEventListener('submit', async (ev) => {
 });
 async function loadFwList() {
   const box = $('fwlist');
-  try { fwRegras = await carregando(box, () => invoke('fw_listar')); } catch (e) { box.innerHTML = `<div class="empty">${ic('alert')}<div>${esc(e)}</div></div>`; return; }
+  try { [fwRegras, fwOutro] = await carregando(box, () => Promise.all([invoke('fw_listar'), invoke('fw_outro')])); } catch (e) { box.innerHTML = `<div class="empty">${ic('alert')}<div>${esc(e)}</div></div>`; return; }
+  $('fw_outro').hidden = !fwOutro;
+  if (fwOutro) $('fw_outro_tx').innerHTML = `<b>As regras fixas estão sem efeito.</b> O ${esc(fwOutro)} assumiu o lugar do Firewall do Windows. Para cortar a rede agora, use a simulação acima, que funciona com ele; para um bloqueio permanente, crie a regra no próprio ${esc(fwOutro)}.`;
   box.innerHTML = fwRegras.length ? fwRegras.map((r) => {
     const quem = r.ativa === null ? 'Personalizado' : `${r.ferramenta} ${r.versao}`;
-    const [cls, est] = !r.existe ? ['warn', 'executável não encontrado (removido ou movido)'] : r.alterada ? ['warn', 'alterada fora do Elefante'] : r.ligada ? ['on', 'bloqueando'] : ['', 'desativada'];
-    return `<div class="row-i ${r.ligada && r.existe && !r.alterada ? 'on' : ''}"><div class="ico-tile">${ic('shield')}<i class="st"></i></div>` +
+    const [cls, est] = !r.existe ? ['warn', 'executável não encontrado (removido ou movido)'] : r.alterada ? ['warn', 'alterada fora do Elefante'] : r.ligada && fwOutro ? ['warn', 'ligada, sem efeito'] : r.ligada ? ['on', 'bloqueando'] : ['', 'desativada'];
+    return `<div class="row-i ${r.ligada && r.existe && !r.alterada && !fwOutro ? 'on' : ''}"><div class="ico-tile">${ic('shield')}<i class="st"></i></div>` +
       `<div class="grow"><b>${esc(quem)} · ${SENTIDO[r.dir]}</b><span class="s-path" title="${esc(r.exe)}">${esc(r.exe)}</span>` +
       `<div class="tags"><span class="tag ${cls}">${est}</span>${r.alcance === 'tudo' ? '' : `<span class="tag">${r.alcance === 'internet' ? 'só a internet' : `só ${esc(r.endereco)}`}</span>`}${r.ativa === null ? '' : `<span class="tag ${r.ativa ? 'on' : ''}">${r.ativa ? 'versão ativa' : 'versão inativa'}</span>`}</div></div>` +
       `<button class="btn small" data-fw="ligar" data-id="${esc(r.id)}">${r.ligada ? 'Desativar' : 'Ativar'}</button>` +
