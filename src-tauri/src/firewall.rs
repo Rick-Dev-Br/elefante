@@ -181,18 +181,24 @@ pub fn ps(script: &str) -> Result<String, String> {
     }
 }
 
+// Só os módulos do Windows: a pasta de módulos do usuário vem antes na busca, e um NetSecurity posto nela por outro
+// programa rodaria como administrador.
+fn roteiro_admin(script: &str, err: &Path) -> String {
+    format!(
+        "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; $env:PSModulePath=\"$PSHOME\\Modules\"\n\
+         try {{\n{script}\n}} catch {{ [IO.File]::WriteAllText({}, $_.Exception.Message); exit 1 }}",
+        ps_str(&err.to_string_lossy())
+    )
+}
+
 // Roda como administrador (o Windows mostra o UAC) e espera. O processo elevado não devolve a saída,
 // então o erro dele volta por um arquivo temporário.
 pub fn ps_admin(script: &str) -> Result<(), String> {
     let err = std::env::temp_dir().join(format!("elefante-firewall-{}.txt", std::process::id()));
     let _ = fs::remove_file(&err);
-    let dentro = format!(
-        "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'\n\
-         try {{\n{script}\n}} catch {{ [IO.File]::WriteAllText({}, $_.Exception.Message); exit 1 }}",
-        ps_str(&err.to_string_lossy())
-    );
+    let dentro = roteiro_admin(script, &err);
     let r = ps(&format!(
-        "$p = Start-Process powershell -Verb RunAs -Wait -PassThru -WindowStyle Hidden \
+        "$p = Start-Process \"$PSHOME\\powershell.exe\" -Verb RunAs -Wait -PassThru -WindowStyle Hidden \
          -ArgumentList '-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-EncodedCommand','{}'\nexit $p.ExitCode",
         encoded(&dentro)
     ));
@@ -837,6 +843,19 @@ mod tests {
         for s in [r"C:\O'Brien\php.exe", "'; Remove-Item C:\\nada -WhatIf; '", "C:\\o’neil\\‘x’‚‛.exe", "$(calc) `n $env:PATH", "Usuário\\ação"] {
             assert_eq!(ps(&format!("[Console]::Out.Write({})", ps_str(s))).unwrap(), s);
         }
+    }
+
+    #[test]
+    fn modulo_da_pasta_do_usuario_nao_roda_como_administrador() {
+        let h = bin_teste("modulo");
+        fs::create_dir_all(h.join("NetSecurity")).unwrap();
+        fs::write(h.join("NetSecurity/NetSecurity.psm1"), "function Get-NetFirewallRule { 'plantado' }").unwrap();
+        let plantado = format!("$env:PSModulePath={}+';'+$env:PSModulePath\n", ps_str(&h.to_string_lossy()));
+        let onde = "[Console]::Out.Write((Import-Module NetSecurity -PassThru).ModuleBase)";
+        assert!(ps(&format!("{plantado}{onde}")).unwrap().contains("elefante-teste-fw"), "sem a proteção, vale o plantado");
+        let r = ps(&format!("{plantado}{}", roteiro_admin(onde, &h.join("erro.txt")))).unwrap();
+        assert!(r.to_lowercase().contains(r"\system32\windowspowershell\"), "{r}");
+        let _ = fs::remove_dir_all(&h);
     }
 
     #[test]
