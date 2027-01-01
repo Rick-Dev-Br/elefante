@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/versão-1.3.0-ff6a13">
+  <img src="https://img.shields.io/badge/versão-1.3.1-ff6a13">
   <img src="https://img.shields.io/badge/Windows-x64-0078d4?logo=windows">
   <img src="https://img.shields.io/badge/Tauri-2-24c8db?logo=tauri">
   <img src="https://img.shields.io/badge/Rust-2021-dea584?logo=rust">
@@ -182,6 +182,8 @@ O `httpd.conf` e o `nginx.conf` são refeitos a cada início. O que é seu vai n
 | `mysql/my.ini` | o MariaDB (a porta, a pasta de dados, o charset e o `max_allowed_packet` seguem os do Elefante) |
 
 Na bandeja, **Minha configuração** (em Apache, Nginx e MariaDB) cria o arquivo e abre no Bloco de Notas. Depois de salvar, use **Recarregar sites**, ou pare e inicie o MariaDB. Se houver erro no arquivo do Apache ou do Nginx, o servidor ligado segue como estava e a mensagem mostra a linha.
+
+Os sites não entregam `.env`, `.git`, `*.env`, logs (`.log`), bancos SQLite (`.sqlite`, `.sqlite3`) nem chaves (`.key`, `.pem`, `.pfx`, `.p12`, `.ppk`). Para liberar uma extensão num site, por exemplo `.log`, use o arquivo dele: `<FilesMatch "\.log$">`, `Require all granted` e `</FilesMatch>`, uma por linha, no Apache, ou `location ~ \.log$ { }` no Nginx.
 
 ## 🛡️ Bloqueio de rede (Firewall)
 

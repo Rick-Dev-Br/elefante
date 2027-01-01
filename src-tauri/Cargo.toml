@@ -1,6 +1,6 @@
 [package]
 name = "elefante"
-version = "1.3.0"
+version = "1.3.1"
 authors = ["Rick-Dev-Br"]
 description = "Elefante — ambiente local de desenvolvimento web, criado por Rick-Dev-Br"
 edition = "2021"
