@@ -8,7 +8,7 @@ use tauri::Emitter;
 const MANTER_AUTOMATICOS: usize = 5;
 const DIA: Duration = Duration::from_secs(24 * 60 * 60);
 
-const SISTEMA: [&str; 5] = ["information_schema", "mysql", "performance_schema", "sys", "test"];
+const SISTEMA: [&str; 4] = ["information_schema", "mysql", "performance_schema", "sys"];
 
 fn bin(c: &Cfg, exe: &str) -> PathBuf {
     Path::new(&c.bin).join("mysql").join(&c.mysql).join("bin").join(exe)
@@ -1551,6 +1551,7 @@ mod tests {
         }
         let d = Descartavel { c, srv, tmp };
         conferir_pasta(&d.c, &d.tmp);
+        sql(&d.c, porta, "DROP DATABASE IF EXISTS test").unwrap(); // vem vazio na instalação do MariaDB
         d
     }
 
@@ -1613,16 +1614,16 @@ mod tests {
         do_start(&a, "mysql").unwrap();
         assert!(!raiox.exists());
         conferir_pasta(&c, &h);
-        sql(&c, porta, "CREATE DATABASE do_elefante; CREATE DATABASE loja").unwrap();
+        sql(&c, porta, "CREATE DATABASE do_elefante; CREATE DATABASE loja; CREATE DATABASE IF NOT EXISTS test").unwrap();
         sql(&outro.c, outro.c.mysql_port, "CREATE DATABASE de_outro; CREATE DATABASE loja").unwrap();
 
         save_cfg(&h, &Cfg { mysql_port: outro.c.mysql_port, ..c }).unwrap();
         let c = cfg_banco(&a);
-        assert_eq!(user_dbs(&c, c.mysql_port).unwrap(), ["do_elefante", "loja"]);
+        assert_eq!(user_dbs(&c, c.mysql_port).unwrap(), ["do_elefante", "loja", "test"]);
         let da_lista = servidor(&c).unwrap();
         backup_automatico(&c).unwrap();
         let salvos: Vec<String> = ler_backups(&h.join("backups")).into_iter().flat_map(|b| b.arquivos).map(|x| x.banco).collect();
-        assert_eq!(salvos, ["do_elefante", "loja"]);
+        assert_eq!(salvos, ["do_elefante", "loja", "test"]);
 
         raiox_ligar(&c, &h.join("logs")).unwrap();
         assert!(raiox.exists());
