@@ -51,6 +51,11 @@ const PHP_CGI_FILHOS: &str = "4"; // pedidos que cada php-cgi atende ao mesmo te
 // Onde um serviço escuta: só esta máquina, ou todas as placas de rede (abre para outros aparelhos da rede).
 // IP de uma placa (ex.: 192.168.0.10) fica de fora: o Elefante e os .env dos projetos conectam em 127.0.0.1.
 const ENDERECOS: [&str; 2] = ["127.0.0.1", "0.0.0.0"];
+// A tela do Mailpit só responde por estes nomes: sem isso, uma página da internet leria os e-mails por DNS rebinding.
+// Pela variável, e não por --allowed-hosts: o Mailpit antigo, sem essa opção, deixaria de subir.
+const MAILPIT_SO_LOCAL: (&str, &str) = ("MP_ALLOWED_HOSTS", "localhost,127.0.0.1");
+// Arquivo do projeto que o Apache e o Nginx não entregam: log, banco SQLite, chave e *.env
+const NAO_SERVIR: &str = r"\.(log|sqlite3?(-wal|-shm|-journal)?|key|pem|pfx|p12|ppk|env)$";
 const SMTP_DO_SENDMAIL: &str = "MP_SENDMAIL_SMTP_ADDR"; // o `mailpit sendmail` do php.ini lê a porta SMTP daqui
 const ESPERA_PORTA: Duration = Duration::from_secs(15); // servidor web, Mailpit e php-cgi abrem bem antes disso
 const ESPERA_MARIADB: Duration = Duration::from_secs(60); // MariaDB e PostgreSQL: podem estar recuperando dados depois de uma queda (e o MariaDB, gravando ao parar)
@@ -476,9 +481,10 @@ fn porta_aberta(p: u16) -> bool {
     TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], p)), Duration::from_millis(300)).is_ok()
 }
 
-// bind(0.0.0.0) não enxerga quem escuta só em 127.0.0.1 (ex.: MariaDB): testa conectar também
+// bind(0.0.0.0) não enxerga quem escuta só em 127.0.0.1 (ex.: MariaDB): testa os dois. Sem conectar, porque numa porta
+// livre o Windows segura a conexão até o limite.
 fn in_use(p: u16) -> bool {
-    TcpListener::bind(("0.0.0.0", p)).is_err() || porta_aberta(p)
+    ["0.0.0.0", "127.0.0.1"].iter().any(|ip| TcpListener::bind((*ip, p)).is_err())
 }
 
 // Portas em que o serviço escuta: o que o iniciar espera abrir e o que o Painel mostra.
@@ -726,7 +732,7 @@ fn iniciar(st: &App, svc: &str) -> Result<(), String> {
         "mailpit" => {
             let exe = mailpit_exe(&c).ok_or_else(|| format!("Mailpit não encontrado em {}/mailpit", c.bin))?;
             let mut cmd = Command::new(exe);
-            cmd.args([
+            cmd.env(MAILPIT_SO_LOCAL.0, MAILPIT_SO_LOCAL.1).args([
                 "--listen".into(),
                 format!("{}:{}", c.ip_porta("mailpit", c.mailpit_web_port), c.mailpit_web_port),
                 "--smtp".into(),
@@ -1384,8 +1390,19 @@ fn validar(cfg: &Cfg) -> Result<(), String> {
     Ok(())
 }
 
+// A página só sabe que está escondida (document.hidden) quando a webview também se esconde: a janela sozinha não avisa.
+fn esconder(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let pagina: &tauri::Webview = w.as_ref();
+        let _ = pagina.hide();
+        let _ = w.hide();
+    }
+}
+
 fn show(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
+        let pagina: &tauri::Webview = w.as_ref();
+        let _ = pagina.show();
         let _ = w.show();
         let _ = w.unminimize();
         let _ = w.set_focus();
@@ -1416,9 +1433,7 @@ fn main() {
 
             // aberto pelo Windows na inicialização: fica só na bandeja
             if std::env::args().any(|a| a == "--minimizado") {
-                if let Some(w) = app.get_webview_window("main") {
-                    let _ = w.hide();
-                }
+                esconder(app.handle());
             }
             // Preferência "iniciar serviços ao abrir"
             if load_cfg(&app.state::<App>().home).auto_start {
@@ -1447,7 +1462,7 @@ fn main() {
             // fechar a janela só esconde; "Sair" fica no menu da bandeja
             if let WindowEvent::CloseRequested { api, .. } = e {
                 api.prevent_close();
-                let _ = w.hide();
+                esconder(w.app_handle());
             }
         })
         .invoke_handler(tauri::generate_handler![status, start, stop, reload_sites, terminal, terminais, open_url, open_www, open_db, ssl_trusted, trust_ca, project::create_project, project::project_preparar, project::sites_info, components::components, components::install_component, components::php_disponiveis, components::php_instalar, components::php_patch, components::php_atualizar_patch, phpini::php_trocar, phpini::versoes, phpini::php_config, phpini::php_aplicar, site_open, proxy_salvar, proxy_remover, ferramenta_trocar, site_php, components::versoes_disponiveis, components::versao_instalar, components::atualizacoes, components::atualizar, ngrok::compartilhar, ngrok::compartilhar_parar, get_config, save_config,
@@ -1684,6 +1699,25 @@ mod tests {
         let mut cmd = Command::new("ping");
         cmd.args(["-n", "30", "127.0.0.1"]);
         cmd
+    }
+
+    // Ocupada nos dois endereços e, depois de solta, livre na hora: também com a conexão antiga ainda fechando, como no
+    // servidor que reinicia.
+    #[test]
+    fn porta_em_uso_e_vista_sem_esperar() {
+        for ip in ["127.0.0.1", "0.0.0.0"] {
+            let l = TcpListener::bind((ip, 0)).unwrap();
+            let porta = l.local_addr().unwrap().port();
+            assert!(in_use(porta), "{ip}");
+            let cliente = TcpStream::connect(("127.0.0.1", porta)).unwrap();
+            drop(l.accept().unwrap());
+            drop(l);
+            let inicio = Instant::now();
+            assert!(!in_use(porta), "{ip}: o cliente ainda está conectado");
+            assert!(inicio.elapsed() < Duration::from_millis(200), "{ip}: {:?}", inicio.elapsed());
+            drop(cliente);
+            assert!(!in_use(porta), "{ip}: a conexão acabou de fechar");
+        }
     }
 
     #[test]
@@ -1985,7 +2019,7 @@ mod tests {
         assert!(ler("apache/sites/auto.loja.conf").ends_with(&format!("  Include \"{d}/apache/extra/sites/loja.conf\"\n</VirtualHost>\n")));
         let ng = ler("nginx/sites/auto.loja.conf");
         let pos = |t: &str| ng.find(t).unwrap_or_else(|| panic!("{t}: {ng}"));
-        assert!(pos("deny all;") < pos("/extra/sites/loja.conf") && pos("/extra/sites/loja.conf") < pos("location / {"), "depois da regra do .env e antes das outras\n{ng}");
+        assert!(pos("deny all;") < pos("/extra/sites/loja.conf") && pos("/extra/sites/loja.conf") < pos(NAO_SERVIR) && pos(NAO_SERVIR) < pos("location / {"), "depois da regra do .env e antes das outras\n{ng}");
         assert!(!ler("apache/sites/auto.blog.conf").contains("/extra/") && !ler("nginx/sites/auto.blog.conf").contains("/extra/"), "só no site do arquivo");
         assert_eq!(opcoes_do_mysql(&home), format!("--defaults-file={d}/mysql/my.ini"));
         assert_eq!((ler("apache/extra/geral.conf"), ler("nginx/extra/sites/loja.conf")), ("# minha".into(), "# minha".into()));
@@ -2073,6 +2107,7 @@ mod tests {
         assert!(ng.contains("autoindex on;"), "só nesta máquina, lista os arquivos\n{ng}");
         assert!(ap.contains("<LocationMatch \"/\\.(?!well-known)\">\n  Require all denied"), ".env e .git nunca saem\n{ap}");
         assert!(ap.contains("<FilesMatch \"^\\.\">") && ap.contains("<LocationMatch \"~[0-9]\">"), "nem pelo nome curto do Windows\n{ap}");
+        assert!(ap.contains(&format!("<FilesMatch \"(?i){NAO_SERVIR}\">")) && ng.contains(&format!("location ~* \"{NAO_SERVIR}\" {{")), "log, banco e chave também não\n{ap}{ng}");
         let vh = fs::read_to_string(home.join("apache/sites/00-default.conf")).unwrap();
         assert!(vh.contains("Options FollowSymLinks") && !vh.contains("Indexes"), "na rede, sem lista de arquivos\n{vh}");
         c.escuta.insert("nginx".into(), "0.0.0.0".into());
@@ -2222,6 +2257,68 @@ mod tests {
 
     #[test]
     #[ignore = "sobe o Apache e o Nginx da C:/elefante/bin em porta livre: rode `cargo test servico_real -- --ignored`"]
+    fn servico_real_log_banco_e_chave_do_projeto_nao_saem() {
+        let (a, c) = app_real("real-sensiveis");
+        let loja = Path::new(&c.www).join("loja");
+        fs::create_dir_all(loja.join("storage")).unwrap();
+        let barrados = ["laravel.log", "LARAVEL2.LOG", "banco.sqlite", "banco.sqlite3", "banco.sqlite-wal", "oauth-private.key", "site.pem", "nota.pfx", "nota.p12", "acesso.ppk", "producao.env"];
+        for f in barrados.iter().chain(&["foto.txt", "catalogo.html"]) {
+            fs::write(loja.join("storage").join(f), "segredo-do-projeto").unwrap();
+        }
+        fs::write(loja.join("index.php"), "<?php echo 'ROTA';").unwrap();
+        fs::write(loja.join("config.php"), "<?php $senha = 'segredo-do-projeto';").unwrap();
+        fs::write(loja.join(".htaccess"), "Require all granted\nRewriteEngine On\nRewriteCond %{REQUEST_FILENAME} !-f\nRewriteRule ^ index.php [L]\n").unwrap();
+        let mut vazou = Vec::new();
+        let mut rodar = |web: &str, versao: &str, porta: u16, libera: &str| {
+            do_start(&a, web).unwrap();
+            for (host, base) in [("loja.lvh.me", "/storage"), ("localhost", "/loja/storage")] {
+                for f in barrados {
+                    let (codigo, t) = pedir(porta, host, &format!("{base}/{f}"));
+                    if codigo != 403 || t.contains("segredo-do-projeto") {
+                        vazou.push(format!("{versao} {host} {f}: {codigo}"));
+                    }
+                }
+                // jeitos de chegar ao mesmo arquivo no Windows
+                for f in ["Laravel.Log", "laravel%2Elog", "laravel.log.", "laravel.log%20", "laravel.log::$DATA", "laravel.log/", "BANCO~1.SQL", "OAUTH-~1.KEY"] {
+                    let (codigo, t) = pedir(porta, host, &format!("{base}/{f}"));
+                    if t.contains("segredo-do-projeto") {
+                        vazou.push(format!("{versao} {host} {f}: {codigo}"));
+                    }
+                }
+                assert_eq!(pedir(porta, host, &format!("{base}/foto.txt")).0, 200, "{versao}: o resto do site abre");
+                assert_eq!(pedir(porta, host, &format!("{base}/catalogo.html")).0, 200, "{versao}: o resto do site abre");
+            }
+            for rota in ["/relatorio.log", "/exportar/relatorio.log"] {
+                let (codigo, t) = pedir(porta, "loja.lvh.me", rota);
+                assert!(codigo == 200 && t.contains("ROTA"), "{versao}: {rota} sem arquivo é rota do projeto\n{t}");
+            }
+            for f in ["/config.php.", "/config.php%20", "/config.PHP"] {
+                let (codigo, t) = pedir(porta, "loja.lvh.me", f);
+                if t.contains("segredo-do-projeto") {
+                    vazou.push(format!("{versao} {f}: {codigo}"));
+                }
+            }
+            do_stop(&a, web);
+
+            let site = a.home.join(web).join("extra/sites/loja.conf");
+            fs::create_dir_all(site.parent().unwrap()).unwrap();
+            fs::write(&site, libera).unwrap();
+            do_start(&a, web).unwrap();
+            assert_eq!(pedir(porta, "loja.lvh.me", "/storage/laravel.log").0, 200, "{versao}: o usuário libera no arquivo do site");
+            do_stop(&a, web);
+            fs::remove_file(&site).unwrap();
+        };
+        for versao in menu::versions(Path::new("C:/elefante/bin/apache")) {
+            save_cfg(&a.home, &Cfg { apache: versao.clone(), ..c.clone() }).unwrap();
+            rodar("apache", &versao, c.http_port, "<FilesMatch \"\\.log$\">\n  Require all granted\n</FilesMatch>\n");
+        }
+        rodar("nginx", "nginx", c.nginx_http_port, "location ~ \\.log$ { }\n");
+        let _ = fs::remove_dir_all(&a.home);
+        assert!(vazou.is_empty(), "{}", vazou.join("\n"));
+    }
+
+    #[test]
+    #[ignore = "sobe o Apache e o Nginx da C:/elefante/bin em porta livre: rode `cargo test servico_real -- --ignored`"]
     fn servico_real_erro_na_conf_do_usuario_nao_derruba_o_servidor() {
         let (a, c) = app_real("real-conf-propria");
         for (web, porta, geral, certo, errado) in [
@@ -2299,6 +2396,22 @@ mod tests {
         let e = do_start(&a, "mysql").unwrap_err();
         assert!(e.contains("opcao_errada"), "{e}");
         let _ = fs::remove_dir_all(&a.home);
+    }
+
+    #[test]
+    #[ignore = "sobe o Mailpit da C:/elefante/bin em porta livre: rode `cargo test servico_real -- --ignored`"]
+    fn servico_real_mailpit_recusa_nome_de_fora() {
+        let h = tmp("real-mailpit");
+        let c = Cfg { bin: "C:/elefante/bin".into(), mailpit_smtp_port: porta_sobrando(), mailpit_web_port: porta_sobrando(), ..Cfg::default() };
+        save_cfg(&h, &c).unwrap();
+        let a = App::new(h.clone());
+        do_start(&a, "mailpit").unwrap();
+        let url = format!("http://127.0.0.1:{}/api/v1/info", c.mailpit_web_port);
+        let pedir = |host: &str| extras::run_text("curl.exe", &["-s", "-m", "10", "-o", "NUL", "-w", "%{http_code}", "-H", &format!("Host: {host}"), &url]);
+        let r = ["localhost", &format!("127.0.0.1:{}", c.mailpit_web_port), "evil.example"].map(pedir);
+        do_stop(&a, "mailpit");
+        assert_eq!(r, ["200", "200", "403"]);
+        let _ = fs::remove_dir_all(&h);
     }
 
     // Parar o Redis grava as chaves: encerrado à força, ele só teria as do último salvamento automático.

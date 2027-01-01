@@ -75,7 +75,11 @@ pub fn write_nginx(home: &Path, c: &Cfg) -> Result<PathBuf, String> {
   index index.php index.html;
   autoindex {autoindex};
   location ~ /\.(?!well-known) {{ deny all; }}
-{extra}  location / {{ try_files $uri $uri/ /index.php?$query_string; }}
+{extra}  location ~* "{NAO_SERVIR}" {{
+    if (-f $request_filename) {{ return 403; }}
+    try_files $uri $uri/ /index.php?$query_string;
+  }}
+  location / {{ try_files $uri $uri/ /index.php?$query_string; }}
   location ~ \.php$ {{
     try_files $uri =404;
     fastcgi_pass 127.0.0.1:{cgi};

@@ -222,6 +222,10 @@ PidFile "{dir}/httpd.pid"
 <LocationMatch "~[0-9]">
   Require all denied
 </LocationMatch>
+# só o arquivo que existe: uma rota do projeto como /relatorio.log segue para o index.php
+<FilesMatch "(?i){NAO_SERVIR}">
+  Require expr "! -f %{{REQUEST_FILENAME}}"
+</FilesMatch>
 Include "{dir}/sites/*.conf"
 {do_usuario}"#,
         do_usuario = include_geral(&dir, "Include \"{}/*.conf\"\n"),

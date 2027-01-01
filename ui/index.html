@@ -401,7 +401,8 @@
           <button type="button" class="chip" data-kind="wordpress" aria-pressed="false">WordPress</button>
           <button type="button" class="chip" data-kind="git" aria-pressed="false">Clonar do Git</button>
         </div>
-        <input class="field abre" id="purl" placeholder="https://github.com/usuario/projeto.git…" spellcheck="false" aria-label="Endereço do repositório" hidden>
+        <input class="field abre" id="purl" placeholder="https://github.com/usuario/projeto.git…" spellcheck="false" aria-label="Endereço do repositório" aria-describedby="pgit" hidden>
+        <p class="sub abre" id="pgit" style="margin:0" hidden>Depois de clonar, o Elefante instala as dependências, e isso executa scripts do projeto. Clone só o que você confia.</p>
         <div class="line">
           <input class="field" id="pname" placeholder="nome-do-projeto…" spellcheck="false" aria-label="Nome do projeto" required>
           <button class="btn primary" id="create"><svg class="ic sm"><use href="#i-plus"/></svg>Criar</button>
@@ -455,6 +456,7 @@
       <div class="toolbar"><span id="bk_info" style="color:var(--subtle)"></span><span class="sp"></span><button class="btn" id="bk_pasta"><svg class="ic sm"><use href="#i-folder"/></svg>Abrir pasta</button></div>
       <div class="group" id="bks"></div>
       <h2>Importar arquivo .sql</h2>
+      <p class="sub">O arquivo entra num banco novo, mas roda com acesso a todos: um comando que cite outro banco, como <code>loja.clientes</code>, muda aquele banco. Importe só o que você confia.</p>
       <div class="form-grid">
         <label for="imp_path">Arquivo</label><input class="field" id="imp_path" placeholder="C:\caminho\dump.sql… ou arraste o arquivo para a janela" spellcheck="false">
         <label for="imp_db">Nome do banco novo</label><input class="field" id="imp_db" placeholder="novo_banco…" spellcheck="false">
@@ -560,7 +562,7 @@
       <h2>Serviços e portas</h2>
       <div class="svc-grid" id="svcs"></div>
       <p class="sub" style="margin:10px 0 0">Marcados sobem com “Iniciar ambiente”. Apache e Nginx podem rodar juntos, cada um nas suas portas; os links dos sites usam as do Apache, ou as do Nginx quando só ele está marcado.<br>
-        127.0.0.1 abre só neste computador. 0.0.0.0 abre também para outros aparelhos da sua rede: na primeira vez o Windows pergunta se libera no Firewall, e do celular o site abre pelo IP que aparece ao passar o mouse no serviço, no Painel (os endereços .lvh.me só funcionam aqui). MariaDB, Redis e Memcached vêm sem senha: deixe os três em 127.0.0.1, a não ser numa rede de confiança. O PostgreSQL também vem sem senha, mas só aceita conexões deste PC até você liberar outros endereços no pg_hba.conf da pasta de dados dele. Na rede, os sites não listam arquivos nem servem .env e .git, e a tela do Mailpit continua só neste PC (vai para a rede só o envio de e-mail).</p>
+        127.0.0.1 abre só neste computador. 0.0.0.0 abre também para outros aparelhos da sua rede: na primeira vez o Windows pergunta se libera no Firewall, e do celular o site abre pelo IP que aparece ao passar o mouse no serviço, no Painel (os endereços .lvh.me só funcionam aqui). MariaDB, Redis e Memcached vêm sem senha: deixe os três em 127.0.0.1, a não ser numa rede de confiança. O PostgreSQL também vem sem senha, mas só aceita conexões deste PC até você liberar outros endereços no pg_hba.conf da pasta de dados dele. Na rede, os sites não listam arquivos nem entregam .env, .git, logs, bancos SQLite e chaves, e a tela do Mailpit continua só neste PC (vai para a rede só o envio de e-mail).</p>
       <h2>Comportamento</h2>
       <div class="form-grid">
         <span>HTTPS</span><label class="check"><input type="checkbox" id="p_ssl"> Sites também em https://</label>
@@ -883,7 +885,7 @@ document.addEventListener('click', async (ev) => {
 });
 
 /* ---------- novo projeto ---------- */
-function setKind(k) { $$('#kinds .chip').forEach((c) => c.setAttribute('aria-pressed', c.dataset.kind === k)); $('purl').hidden = k !== 'git'; $('purl').required = k === 'git'; }
+function setKind(k) { $$('#kinds .chip').forEach((c) => c.setAttribute('aria-pressed', c.dataset.kind === k)); $('purl').hidden = $('pgit').hidden = k !== 'git'; $('purl').required = k === 'git'; }
 // o nome do projeto sai do endereço, até você digitar outro
 let nomeDoClone = '';
 $('purl').addEventListener('input', () => {
@@ -1530,10 +1532,14 @@ function checarPatchPhp() {
 }
 refresh().catch(fail);
 loadProcs().catch(() => {});
-setInterval(() => {
+// com a janela na bandeja ninguém vê a tela: quem percebe uma queda é o Rust, que abre a janela com o aviso
+function atualizar() {
+  if (document.hidden) return;
   refresh().catch(fail);
-  if (document.body.dataset.view === 'logs' && $('log_vivo').checked && !logAnterior && !document.hidden) loadLog(true);
-}, 2000);
+  if (document.body.dataset.view === 'logs' && $('log_vivo').checked && !logAnterior) loadLog(true);
+}
+setInterval(atualizar, 2000);
+document.addEventListener('visibilitychange', atualizar);
 </script>
 </body>
 </html>
